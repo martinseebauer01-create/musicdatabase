@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block titel %}Einrichten{% endblock %}
+{% block inhalt %}
+<form method="post" class="karte schmal">
+  <h1>Willkommen!</h1>
+  <p class="hinweis">Es gibt noch keine Benutzer. Lege zuerst den Administrator an.</p>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label>Benutzername <input name="benutzername" required autofocus></label>
+  <label>Name <input name="name" placeholder="z.B. Max Mustermann"></label>
+  <label>Passwort (mind. 8 Zeichen) <input type="password" name="passwort" required minlength="8" autocomplete="new-password"></label>
+  <label>Passwort wiederholen <input type="password" name="passwort2" required minlength="8" autocomplete="new-password"></label>
+  <button class="primaer">Administrator anlegen</button>
+</form>
+{% endblock %}

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block titel %}{{ st.titel }}{% endblock %}
+{% block inhalt %}
+<p class="pfad"><a href="{{ url_for('archiv') }}">← Archiv</a></p>
+<div class="zweispaltig gleich">
+  <form method="post" class="karte">
+    <h1>{{ st.titel }}</h1>
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Titel <input name="titel" value="{{ st.titel }}" required></label>
+    <label>Komponist <input name="komponist" value="{{ st.komponist or '' }}"></label>
+    <label>Arrangeur <input name="arrangeur" value="{{ st.arrangeur or '' }}"></label>
+    <label>Notiz <textarea name="notiz" rows="2" placeholder="z.B. Archivnummer, Verlag, Besetzung">{{ st.notiz or '' }}</textarea></label>
+    <button class="primaer">Speichern</button>
+    <p class="hinweis">Gibst du den Titel eines anderen vorhandenen Stücks ein, werden beide zusammengeführt.</p>
+  </form>
+  <div class="karte">
+    <h2>In Mappen</h2>
+    {% if in_mappen %}
+      <ul>{% for m in in_mappen %}<li><a href="{{ url_for('mappe', mid=m.id) }}">{{ m.name }}</a></li>{% endfor %}</ul>
+    {% else %}<p class="hinweis">In keiner Mappe.</p>{% endif %}
+    {% set rest = mappen|rejectattr('id', 'in', in_mappen|map(attribute='id')|list)|list %}
+    {% if rest %}
+    <h3>Zu Mappe hinzufügen</h3>
+    {% for m in rest %}
+      <form method="post" action="{{ url_for('mappe', mid=m.id) }}" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="aktion" value="hinzufuegen"><input type="hidden" name="stueck_id" value="{{ st.id }}">
+        <button>+ {{ m.name }}</button>
+      </form>
+    {% endfor %}
+    {% endif %}
+  </div>
+</div>
+
+<h2>Stimmen ({{ stimmen|length }})</h2>
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Stimme</th><th>Originaldatei</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for s in stimmen %}
+    <tr>
+      <td><b>{{ s.stimme or '?' }}</b></td>
+      <td>{{ s.originalname }}</td>
+      <td>{% if s.geprueft %}<span class="etikett gruen">geprüft</span>{% else %}<span class="etikett gelb">ungeprüft</span>{% endif %}</td>
+      <td class="aktionen">
+        <a href="{{ url_for('stimme_pdf', sid=s.id) }}" target="_blank">Ansehen</a>
+        <a href="{{ url_for('stimme_pdf', sid=s.id, download=1) }}">Download</a>
+        <a href="{{ url_for('stimme_bearbeiten', sid=s.id) }}">Bearbeiten</a>
+        <form method="post" action="{{ url_for('stimme_loeschen', sid=s.id) }}" class="inline" onsubmit="return confirm('Stimme löschen?')">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link gefahr">Löschen</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<form method="post" action="{{ url_for('stueck_loeschen', stid=st.id) }}" onsubmit="return confirm('Das ganze Stück mit allen Stimmen löschen?')" class="unten">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="gefahr">Stück löschen</button>
+</form>
+{% endblock %}

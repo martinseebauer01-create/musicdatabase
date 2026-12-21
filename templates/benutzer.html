@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titel %}Benutzer{% endblock %}
+{% block inhalt %}
+<h1>Benutzer & Rechte</h1>
+<form method="post" class="karte">
+  <h2>Neuen Benutzer anlegen</h2>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div class="zeile-form">
+    <input name="benutzername" placeholder="Benutzername" required autocomplete="off">
+    <input name="name" placeholder="Name">
+    <select name="rolle">{% for k, v in ROLLEN.items() %}<option value="{{ k }}" {{ 'selected' if k == 'musikant' }}>{{ v }}</option>{% endfor %}</select>
+    <input type="password" name="passwort" placeholder="Startpasswort (mind. 8)" required minlength="8" autocomplete="new-password">
+    <button class="primaer">Anlegen</button>
+  </div>
+  <p class="hinweis"><b>Administrator:</b> Benutzer & Rechte plus alles vom Archivar ·
+    <b>Archivar:</b> Noten einlesen, bearbeiten, Mappen & Freigaben ·
+    <b>Musikant:</b> sieht nur seine Stimme in freigegebenen Mappen.</p>
+</form>
+
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Benutzername</th><th>Name</th><th>Rolle</th><th>Aktiv</th><th>Neues Passwort</th><th></th></tr></thead>
+  <tbody>
+  {% for b in liste %}
+    <tr>
+      <td><b>{{ b.benutzername }}</b></td>
+      <td><input form="b{{ b.id }}" name="name" value="{{ b.name or '' }}"></td>
+      <td><select form="b{{ b.id }}" name="rolle">{% for k, v in ROLLEN.items() %}<option value="{{ k }}" {{ 'selected' if k == b.rolle }}>{{ v }}</option>{% endfor %}</select></td>
+      <td><input form="b{{ b.id }}" type="checkbox" name="aktiv" value="1" {{ 'checked' if b.aktiv }}></td>
+      <td><input form="b{{ b.id }}" type="password" name="passwort" placeholder="unverändert" autocomplete="new-password"></td>
+      <td class="aktionen">
+        <form method="post" action="{{ url_for('benutzer_aendern', uid=b.id) }}" id="b{{ b.id }}" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <button>Speichern</button>
+        </form>
+        {% if b.id != current_user.id %}
+        <form method="post" action="{{ url_for('benutzer_aendern', uid=b.id) }}" class="inline" onsubmit="return confirm('Benutzer {{ b.benutzername }} löschen?')">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="loeschen">
+          <button class="link gefahr">Löschen</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

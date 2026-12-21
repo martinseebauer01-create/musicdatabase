@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block titel %}Mappen{% endblock %}
+{% block inhalt %}
+<h1>Mappen</h1>
+<p class="hinweis">Eine Mappe enthält die Stücke, die die Kapelle gerade spielt (z.B. „Frühjahrskonzert 2027“, „Marschmappe“).
+  Musikanten sehen nur Mappen, die für sie freigegeben sind – und darin nur ihre eigene Stimme.</p>
+<form method="post" class="karte zeile-form">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input name="name" placeholder="Name der neuen Mappe" required>
+  <input name="beschreibung" placeholder="Beschreibung (optional)">
+  <button class="primaer">Mappe anlegen</button>
+</form>
+{% if mappen %}
+<div class="kacheln">
+  {% for m in mappen %}
+    <a class="kachel" href="{{ url_for('mappe', mid=m.id) }}">
+      <strong>{{ m.name }}</strong>
+      {% if m.beschreibung %}<span>{{ m.beschreibung }}</span>{% endif %}
+      <small>{{ m.stuecke }} Stücke · für {{ m.freigaben }} Musikant(en) freigegeben</small>
+    </a>
+  {% endfor %}
+</div>
+{% else %}
+  <div class="karte leer">Noch keine Mappen angelegt.</div>
+{% endif %}
+{% endblock %}

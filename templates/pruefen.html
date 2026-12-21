@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block titel %}Prüfen{% endblock %}
+{% block inhalt %}
+<h1>Erkannte Daten prüfen</h1>
+{% if not eintraege %}
+  <div class="karte leer">Alles geprüft. <a href="{{ url_for('einlesen') }}">Weitere Noten einlesen</a></div>
+{% else %}
+<p class="hinweis">Kontrolliere die automatisch gelesenen Angaben, korrigiere sie bei Bedarf und übernimm sie.
+  Gleicher Titel = gleiches Stück: alle Stimmen eines Stücks werden darunter zusammengefasst.</p>
+<datalist id="stimmen-liste">{% for s in bekannte %}<option value="{{ s }}">{% endfor %}</datalist>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div class="tabelle-rahmen">
+  <table class="pruef">
+    <thead><tr>
+      <th><input type="checkbox" checked onclick="document.querySelectorAll('.ok').forEach(c => c.checked = this.checked)" title="Alle"></th>
+      <th>Datei</th><th>Titel</th><th>Stimme</th><th>Komponist</th><th>Arrangeur</th><th></th>
+    </tr></thead>
+    <tbody>
+    {% for e in eintraege %}
+      <tr>
+        <td><input type="hidden" name="ids" value="{{ e.id }}"><input type="checkbox" class="ok" name="ok_{{ e.id }}" value="1" checked></td>
+        <td class="datei">
+          <a href="{{ url_for('stimme_pdf', sid=e.id) }}" target="_blank">{{ e.originalname }}</a>
+          {% if e.quelle == 'pdf' %}<span class="etikett gruen">aus PDF</span>
+          {% elif e.quelle == 'dateiname' %}<span class="etikett gelb">aus Dateiname</span>
+          {% else %}<span class="etikett rot">nicht erkannt</span>{% endif %}
+        </td>
+        <td><input name="titel_{{ e.id }}" value="{{ e.titel }}" required></td>
+        <td><input name="stimme_{{ e.id }}" value="{{ e.stimme }}" list="stimmen-liste" class="{{ 'fehlt' if not e.stimme }}"></td>
+        <td><input name="komponist_{{ e.id }}" value="{{ e.komponist or '' }}"></td>
+        <td><input name="arrangeur_{{ e.id }}" value="{{ e.arrangeur or '' }}"></td>
+        <td class="aktionen">
+          <a href="{{ url_for('stimme_bearbeiten', sid=e.id) }}" title="Mit Vorschau bearbeiten">Vorschau</a>
+          <button name="loeschen" value="{{ e.id }}" class="link gefahr" formnovalidate onclick="return confirm('Diese Datei löschen?')">Löschen</button>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <button class="primaer">Markierte übernehmen</button>
+</form>
+{% endif %}
+{% endblock %}

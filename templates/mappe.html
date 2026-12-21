@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block titel %}{{ m.name }}{% endblock %}
+{% macro aktion(name, stid, text, klasse='link') -%}
+<form method="post" class="inline">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="aktion" value="{{ name }}"><input type="hidden" name="stueck_id" value="{{ stid }}">
+  <button class="{{ klasse }}" title="{{ text }}">{{ text }}</button>
+</form>
+{%- endmacro %}
+{% block inhalt %}
+<p class="pfad"><a href="{{ url_for('mappen') }}">← Mappen</a></p>
+<div class="zeile">
+  <h1>{{ m.name }} <small>{{ stuecke|length }} Stücke</small></h1>
+  <div class="knoepfe"><a class="knopf" href="{{ url_for('mappe_zip', mid=m.id) }}">Alle Stimmen als ZIP</a></div>
+</div>
+
+<div class="zweispaltig gleich">
+  <section>
+    <h2>Stücke in der Mappe</h2>
+    {% if stuecke %}
+    <ol class="mappenliste">
+      {% for st in stuecke %}
+      <li>
+        <div>
+          <a href="{{ url_for('stueck', stid=st.id) }}"><b>{{ st.titel }}</b></a>
+          <small>{{ st.komponist }}{% if st.arrangeur %} · arr. {{ st.arrangeur }}{% endif %}</small>
+          <div class="stimmen">{% for s in stimmen.get(st.id, []) %}<span class="etikett">{{ s.stimme or '?' }}</span>{% endfor %}</div>
+        </div>
+        <div class="aktionen">
+          {% if not loop.first %}{{ aktion('hoch', st.id, '↑ nach oben') }}{% endif %}
+          {% if not loop.last %}{{ aktion('runter', st.id, '↓ nach unten') }}{% endif %}
+          {{ aktion('entfernen', st.id, '✕ entfernen', 'link gefahr') }}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}<div class="karte leer">Noch keine Stücke in dieser Mappe.</div>{% endif %}
+
+    {% if verfuegbar %}
+    <form method="post" class="karte">
+      <h3>Stücke hinzufügen</h3>
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="hinzufuegen">
+      <input type="search" placeholder="Filtern …" oninput="const q=this.value.toLowerCase();document.querySelectorAll('.auswahl label').forEach(l=>l.hidden=!l.textContent.toLowerCase().includes(q))">
+      <div class="auswahl">
+        {% for st in verfuegbar %}
+          <label class="haken"><input type="checkbox" name="stueck_ids" value="{{ st.id }}"> {{ st.titel }} <small>{{ st.komponist }}</small></label>
+        {% endfor %}
+      </div>
+      <button class="primaer">Ausgewählte hinzufügen</button>
+    </form>
+    {% endif %}
+  </section>
+
+  <section>
+    <form method="post" class="karte" id="freigaben">
+      <h2>Freigabe für Musikanten</h2>
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="freigaben">
+      {% if musikanten %}
+        <label class="haken"><input type="checkbox" onclick="document.querySelectorAll('.fg').forEach(c => c.checked = this.checked)"> <i>alle auswählen</i></label>
+        {% for x in musikanten %}
+          <label class="haken">
+            <input type="checkbox" class="fg" name="benutzer" value="{{ x.b.id }}" {{ 'checked' if x.b.id in freigegeben }}>
+            <span><b>{{ x.b.name or x.b.benutzername }}</b>
+              <small>{{ x.stimmen|join(', ') if x.stimmen else 'keine Stimme zugeordnet!' }}</small>
+              {% if x.stimmen and x.fehlend %}<small class="warnung">fehlt in: {{ x.fehlend|join(', ') }}</small>{% endif %}
+            </span>
+          </label>
+        {% endfor %}
+        <button class="primaer">Freigaben speichern</button>
+      {% else %}
+        <p class="hinweis">Noch keine Musikanten angelegt.</p>
+      {% endif %}
+    </form>
+
+    <form method="post" class="karte">
+      <h3>Mappe umbenennen</h3>
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="umbenennen">
+      <label>Name <input name="name" value="{{ m.name }}" required></label>
+      <label>Beschreibung <input name="beschreibung" value="{{ m.beschreibung or '' }}"></label>
+      <button>Speichern</button>
+    </form>
+    <form method="post" onsubmit="return confirm('Mappe löschen? Die Noten bleiben im Archiv.')">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="loeschen">
+      <button class="gefahr">Mappe löschen</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

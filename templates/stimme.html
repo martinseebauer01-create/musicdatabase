@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titel %}{{ s.titel }} – {{ s.stimme }}{% endblock %}
+{% block inhalt %}
+<p class="pfad"><a href="{{ url_for('stueck', stid=s.stueck_id) }}">← {{ s.titel }}</a></p>
+<div class="zweispaltig">
+  <form method="post" class="karte">
+    <h1>Stimme bearbeiten</h1>
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <datalist id="stimmen-liste">{% for x in bekannte %}<option value="{{ x }}">{% endfor %}</datalist>
+    <datalist id="titel-liste">{% for t in titel_liste %}<option value="{{ t }}">{% endfor %}</datalist>
+    <label>Titel <input name="titel" value="{{ s.titel }}" list="titel-liste" required></label>
+    <label>Stimme <input name="stimme" value="{{ s.stimme }}" list="stimmen-liste" placeholder="z.B. 1. Trompete in B"></label>
+    <label>Komponist <input name="komponist" value="{{ s.komponist or '' }}"></label>
+    <label>Arrangeur <input name="arrangeur" value="{{ s.arrangeur or '' }}"></label>
+    <div class="knoepfe">
+      <button class="primaer">Speichern</button>
+      {% if offen_zu_pruefen > (0 if s.geprueft else 1) %}<button name="weiter" value="1">Speichern &amp; nächste prüfen</button>{% endif %}
+      <a class="knopf" href="{{ url_for('stimme_pdf', sid=s.id, download=1) }}">PDF herunterladen</a>
+    </div>
+    <p class="hinweis">Datei: {{ s.originalname }}{% if not s.geprueft %} · <b>noch nicht geprüft</b>{% endif %}</p>
+    {% if s.rohtext %}
+      <details><summary>Gelesener Text aus dem Notenkopf</summary><pre>{{ s.rohtext }}</pre></details>
+    {% endif %}
+  </form>
+  <iframe class="vorschau" src="{{ url_for('stimme_pdf', sid=s.id) }}#view=FitH" title="PDF-Vorschau"></iframe>
+</div>
+{% endblock %}

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titel %}Notenarchiv{% endblock %} · Notenarchiv</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="kopf">
+  <a class="marke" href="{{ url_for('start') }}">𝄞 Notenarchiv</a>
+  {% if current_user.is_authenticated %}
+  <nav>
+    {% if current_user.ist_archivar %}
+      <a href="{{ url_for('archiv') }}" class="{{ 'aktiv' if request.endpoint in ('archiv','stueck') }}">Archiv</a>
+      <a href="{{ url_for('einlesen') }}" class="{{ 'aktiv' if request.endpoint == 'einlesen' }}">Noten einlesen</a>
+      <a href="{{ url_for('pruefen') }}" class="{{ 'aktiv' if request.endpoint in ('pruefen','stimme_bearbeiten') }}">Prüfen{% if offen_zu_pruefen %} <span class="zahl">{{ offen_zu_pruefen }}</span>{% endif %}</a>
+      <a href="{{ url_for('mappen') }}" class="{{ 'aktiv' if request.endpoint in ('mappen','mappe') }}">Mappen</a>
+      <a href="{{ url_for('musikanten') }}" class="{{ 'aktiv' if request.endpoint == 'musikanten' }}">Musikanten</a>
+    {% else %}
+      <a href="{{ url_for('meine_noten') }}" class="aktiv">Meine Noten</a>
+    {% endif %}
+    {% if current_user.ist_admin %}
+      <a href="{{ url_for('benutzer') }}" class="{{ 'aktiv' if request.endpoint == 'benutzer' }}">Benutzer</a>
+    {% endif %}
+  </nav>
+  <div class="ich">
+    <span>{{ current_user.name }} <small>({{ ROLLEN[current_user.rolle] }})</small></span>
+    <a href="{{ url_for('passwort') }}">Passwort</a>
+    <form method="post" action="{{ url_for('abmelden') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link">Abmelden</button></form>
+  </div>
+  {% endif %}
+</header>
+<main>
+  {% for kat, text in get_flashed_messages(with_categories=true) %}
+    <div class="meldung {{ kat }}">{{ text }}</div>
+  {% endfor %}
+  {% block inhalt %}{% endblock %}
+</main>
+</body>
+</html>

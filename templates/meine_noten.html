@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block titel %}Meine Noten{% endblock %}
+{% block inhalt %}
+<h1>Meine Noten</h1>
+<p class="hinweis">Deine Stimme(n): <b>{{ meine_stimmen|join(', ') if meine_stimmen else 'noch keine zugeordnet – bitte beim Archivar melden' }}</b></p>
+{% if not mappen %}
+  <div class="karte leer">Für dich ist noch keine Mappe freigegeben.</div>
+{% endif %}
+{% for m, stuecke in mappen %}
+<section class="karte">
+  <div class="zeile">
+    <h2>{{ m.name }}{% if m.beschreibung %} <small>{{ m.beschreibung }}</small>{% endif %}</h2>
+    <a class="knopf" href="{{ url_for('mappe_zip', mid=m.id) }}">Alle als ZIP</a>
+  </div>
+  <ol class="mappenliste">
+  {% for st, teile in stuecke %}
+    <li>
+      <div><b>{{ st.titel }}</b> <small>{{ st.komponist }}{% if st.arrangeur %} · arr. {{ st.arrangeur }}{% endif %}</small></div>
+      <div class="aktionen">
+        {% for s in teile %}
+          <a class="knopf primaer" href="{{ url_for('stimme_pdf', sid=s.id) }}" target="_blank">{{ s.stimme }} öffnen</a>
+        {% else %}
+          <span class="hinweis">keine Stimme für dich vorhanden</span>
+        {% endfor %}
+      </div>
+    </li>
+  {% endfor %}
+  </ol>
+</section>
+{% endfor %}
+{% endblock %}

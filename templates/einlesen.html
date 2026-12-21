@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block titel %}Noten einlesen{% endblock %}
+{% block inhalt %}
+<h1>Noten einlesen</h1>
+<form method="post" enctype="multipart/form-data" class="karte" id="upload">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label class="ablage" id="ablage">
+    <input type="file" name="pdfs" accept="application/pdf,.pdf" multiple required id="dateien">
+    <strong>PDF-Dateien hier ablegen</strong>
+    <span>oder klicken, um Dateien auszuwählen (mehrere möglich)</span>
+    <span id="auswahl" class="hinweis"></span>
+  </label>
+  <button class="primaer" id="los">Einlesen</button>
+  <p class="hinweis">
+    Aus dem Kopf der ersten Seite werden <b>Titel</b>, <b>Stimme</b>, <b>Komponist</b> und <b>Arrangeur</b> gelesen.
+    Was dort nicht steht, wird aus dem Dateinamen ergänzt (z.B. <code>Böhmischer Traum - 1. Flügelhorn.pdf</code>).
+    Gescannte Noten (nur Bild, kein Text) können nicht automatisch gelesen werden – die Daten trägst du dann beim Prüfen ein.
+  </p>
+</form>
+<script>
+  const feld = document.getElementById('dateien'), ablage = document.getElementById('ablage'),
+        anzeige = document.getElementById('auswahl');
+  function zeigen() {
+    const n = feld.files.length;
+    anzeige.textContent = n ? n + ' Datei(en) ausgewählt: ' + [...feld.files].slice(0, 5).map(f => f.name).join(', ') + (n > 5 ? ' …' : '') : '';
+  }
+  feld.addEventListener('change', zeigen);
+  ['dragenter', 'dragover'].forEach(e => ablage.addEventListener(e, ev => { ev.preventDefault(); ablage.classList.add('drueber'); }));
+  ['dragleave', 'drop'].forEach(e => ablage.addEventListener(e, () => ablage.classList.remove('drueber')));
+  ablage.addEventListener('drop', ev => { ev.preventDefault(); feld.files = ev.dataTransfer.files; zeigen(); });
+  document.getElementById('upload').addEventListener('submit', () => {
+    const b = document.getElementById('los'); b.disabled = true; b.textContent = 'Wird eingelesen …';
+  });
+</script>
+{% endblock %}

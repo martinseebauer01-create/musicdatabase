@@ -1,0 +1,340 @@
+"""Liest aus dem Kopf (Header) einer Noten-PDF Titel, Stimme, Komponist und Arrangeur.
+
+Vorgehen:
+1. Text der ersten Seite mit Position und Schriftgröße auslesen (funktioniert bei PDFs
+   aus Notensatzprogrammen wie MuseScore, Sibelius, Finale, Dorico, Capella).
+2. Nur den oberen Bereich der Seite (Header) betrachten und heuristisch zuordnen:
+   - Stimme: Zeile, die wie eine Instrumentenbezeichnung aussieht ("1. Trompete in B")
+   - Komponist / Arrangeur: beschriftete Zeilen ("Musik:", "Arr.:") oder rechtsbündiger Text
+   - Titel: größte Schrift im Header
+3. Was nicht gefunden wird, wird aus dem Dateinamen ergänzt ("Titel - 1. Trompete.pdf").
+
+Gescannte PDFs (nur Bild, kein Text) liefern keinen Text; dann bleibt nur der Dateiname
+und der Archivar trägt die Daten beim Prüfen von Hand ein.
+"""
+import os
+import re
+import unicodedata
+
+from pypdf import PdfReader
+
+# --------------------------------------------------------------------------- Stimmen
+
+_INSTRUMENTE = [
+    r"(?:Es|B|Bass|Alt)[- ]?Klarinette", r"Klarinette", r"Clarinet(?:te)?", r"Piccolo",
+    r"(?:Quer)?fl[öo]te", r"Flute", r"Oboe", r"Englischhorn", r"Fagott", r"Bassoon",
+    r"(?:Sopran|Alt|Tenor|Bariton|Baritone|Alto)[- ]?Sax(?:ophon(?:e)?)?", r"Saxophon(?:e)?",
+    r"Fl[üu]gelhorn", r"Fluegelhorn", r"Trompete", r"Trumpet", r"Kornett", r"Cornet",
+    r"Tenorhorn", r"Bariton(?:e)?", r"Euphonium", r"Waldhorn", r"Horn", r"H[öo]rner",
+    r"Bassposaune", r"Posaune", r"(?:Bass )?Trombone", r"Tuba", r"Tuben",
+    r"Kontrabass", r"E-Bass", r"Bass",
+    r"Schlagzeug", r"Schlagwerk", r"Kleine Trommel", r"Gro(?:ß|ss)e Trommel", r"Becken",
+    r"Pauken?", r"Timpani", r"Percussion", r"Drum ?Set", r"Drums", r"Glockenspiel", r"Lyra",
+    r"Xylophon", r"Vibraphon", r"Mallets",
+    r"Direktion", r"Partitur", r"Dirigierstimme", r"Score", r"Conductor",
+    r"Klavier", r"Piano", r"Keyboard", r"Gitarre", r"Guitar", r"Gesang", r"Vocals?",
+    r"Violine", r"Violoncello", r"Viola", r"Cello", r"Harfe",
+]
+_NUM = r"(?:[1-4]|I{1,3}|IV)"
+_PRE = (
+    r"(?P<pre>"
+    r"[1-4]\.?\s*(?:[/+&,]|und)\s*[1-4]\.\s*"   # 1./2. Trompete, 1. und 2. Trompete
+    r"|" + _NUM + r"\s*\.\s*"                     # 1. Trompete, II. Posaune
+    r"|[1-4]\s+"                                  # 1 Trompete
+    r"|(?i:1st|2nd|3rd|4th|erste|zweite|dritte|vierte)\s+"
+    r")?"
+)
+_TON = r"(?:\s*\(?\s*(?:in\s+)?(?P<{n}>Bb|B♭|Eb|E♭|Ab|Es|As|B|F|C|D|G)\s*\)?(?![\wäöü]))?"
+_POST = r"(?:\s*(?P<post>[1-4](?:\s*[+/&]\s*[1-4])?|I{1,3}|IV)(?![\wäöü.]))?"
+_INSTR = r"(?P<instr>(?i:" + "|".join(_INSTRUMENTE) + r"))(?![a-zäöüß])"
+
+STIMME_RE = re.compile(
+    r"(?<![A-Za-zÄÖÜäöüß])" + _PRE + _INSTR + _TON.format(n="ton1") + _POST + _TON.format(n="ton2")
+)
+
+_ROEMISCH = {"I": "1", "II": "2", "III": "3", "IV": "4"}
+_WORT = {"1st": "1", "2nd": "2", "3rd": "3", "4th": "4", "erste": "1", "zweite": "2", "dritte": "3", "vierte": "4"}
+_TONART = {"Bb": "B", "B♭": "B", "Eb": "Es", "E♭": "Es", "Ab": "As"}
+
+
+def _ordnungszahl(roh):
+    """'1.' / 'II' / '2nd' / '1+2' / '1./2.' -> '1.' / '2.' / '2.' / '1./2.'"""
+    if not roh:
+        return ""
+    roh = roh.strip().rstrip(".").strip()
+    teile = re.split(r"\s*(?:[/+&,]|und)\s*", roh)
+    zahlen = []
+    for t in teile:
+        t = t.strip().rstrip(".")
+        t = _ROEMISCH.get(t, _WORT.get(t.lower(), t))
+        if t:
+            zahlen.append(t + ".")
+    return "/".join(zahlen)
+
+
+def _stimme_aus_match(m):
+    instr = m.group("instr").strip()
+    instr = instr[0].upper() + instr[1:]
+    ordz = _ordnungszahl(m.group("pre")) or _ordnungszahl(m.group("post"))
+    ton = m.group("ton1") or m.group("ton2")
+    ton = _TONART.get(ton, ton) if ton else ""
+    text = (ordz + " " if ordz else "") + instr + (" in " + ton if ton else "")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def finde_stimme(text):
+    """Liefert (stimme, anteil) – anteil = wie viel der Zeile die Stimmenangabe ausmacht."""
+    best = None
+    for m in STIMME_RE.finditer(text):
+        anteil = len(m.group(0).strip()) / max(len(text.strip()), 1)
+        if best is None or anteil > best[1]:
+            best = (_stimme_aus_match(m), anteil)
+    return best
+
+
+def normalisiere_stimme(text):
+    """Bringt eine von Hand eingegebene Stimme in die Standardform (falls erkennbar)."""
+    text = re.sub(r"\s+", " ", (text or "")).strip()
+    treffer = finde_stimme(text)
+    if treffer and treffer[1] > 0.6:
+        return treffer[0]
+    return text
+
+
+def stimme_schluessel(text):
+    """Vergleichsschlüssel: '1. Trompete in B' == '1. trompete' (Tonart wird ignoriert)."""
+    t = normalisiere_stimme(text).casefold().replace("ß", "ss")
+    t = re.sub(r"\s+in\s+\w+$", "", t)
+    return re.sub(r"[\s.]+", " ", t).strip()
+
+
+def titel_schluessel(text):
+    t = unicodedata.normalize("NFKC", text or "").casefold().replace("ß", "ss")
+    t = re.sub(r"[^\w]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+# --------------------------------------------------------------------------- Text auslesen
+
+def _saeubern(text):
+    text = unicodedata.normalize("NFC", text or "")
+    # Notensymbole liegen meist in der Private-Use-Area -> entfernen
+    text = "".join(
+        " " if ch in "\r\n\t" else ch
+        for ch in text
+        if not ("\ue000" <= ch <= "\uf8ff") and (unicodedata.category(ch)[0] != "C" or ch in "\r\n\t")
+    )
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _buchstaben(text):
+    return sum(ch.isalpha() for ch in text)
+
+
+def _fragmente(page):
+    frags = []
+
+    def visitor(text, cm, tm, font_dict, font_size):
+        t = _saeubern(text)
+        if not t:
+            return
+        x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+        y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+        skala = ((tm[2] ** 2 + tm[3] ** 2) ** 0.5) * ((cm[2] ** 2 + cm[3] ** 2) ** 0.5)
+        groesse = float(font_size or 0) * (skala or 1)
+        frags.append({"t": t, "x": float(x), "y": float(y), "s": abs(groesse)})
+
+    try:
+        page.extract_text(visitor_text=visitor)
+    except Exception:
+        return []
+    return frags
+
+
+def _zeilen(frags):
+    zeilen = []
+    for f in sorted(frags, key=lambda f: (-f["y"], f["x"])):
+        tol = max(2.0, 0.35 * (f["s"] or 8))
+        for z in zeilen:
+            if abs(z["y"] - f["y"]) <= tol:
+                z["frags"].append(f)
+                break
+        else:
+            zeilen.append({"y": f["y"], "frags": [f]})
+    ergebnis = []
+    for z in zeilen:
+        fr = sorted(z["frags"], key=lambda f: f["x"])
+        # Fragmente mit großem Abstand sind eigene Textblöcke (z.B. Stimme links, Komponist rechts)
+        bloecke = [[fr[0]]]
+        for f in fr[1:]:
+            vorher = bloecke[-1][-1]
+            ende = vorher["x"] + len(vorher["t"]) * (vorher["s"] or 8) * 0.55
+            if f["x"] - ende > 3 * max(vorher["s"] or 8, 8):
+                bloecke.append([f])
+            else:
+                bloecke[-1].append(f)
+        for b in bloecke:
+            text = ""
+            for i, f in enumerate(b):
+                if i and not text.endswith(" ") and not f["t"].startswith(" "):
+                    vorher = b[i - 1]
+                    ende = vorher["x"] + len(vorher["t"]) * (vorher["s"] or 8) * 0.45
+                    text += " " if f["x"] - ende > 0.15 * (f["s"] or 8) else ""
+                text += f["t"]
+            text = re.sub(r"\s+", " ", text).strip()
+            if _buchstaben(text) < 2:
+                continue
+            x0 = b[0]["x"]
+            x1 = b[-1]["x"] + len(b[-1]["t"]) * (b[-1]["s"] or 8) * 0.5
+            ergebnis.append({"text": text, "y": z["y"], "x0": x0, "x1": x1,
+                             "s": max(f["s"] for f in b)})
+    return ergebnis
+
+
+# --------------------------------------------------------------------------- Zuordnung
+
+_ARR_LABEL = re.compile(
+    r"^\(?\s*(?:arr(?:\.|angement|angiert|anged|angiert von)?|bearb(?:\.|eitung|eitet)?|satz|"
+    r"instrumentation|instr\.|orch(?:\.|estration)?|transcription|transkription)"
+    r"\s*(?:by|von|:)?\s*:?\s*(?P<name>.+?)\)?$", re.I)
+_KOMP_LABEL = re.compile(
+    r"^(?:(?:worte|text)\s*(?:und|&)\s*)?(?:musik|music|melodie|weise|komposition|komponist|"
+    r"komp\.|comp\.|composer|composed)\s*(?:by|von|:)?\s*:?\s*(?P<name>.+)$", re.I)
+_KOMP_ARR = re.compile(
+    r"^(?P<komp>.+?)\s*[,/;–-]?\s*\(?\s*(?:arr\.?|arrangement:?|arrangiert von|arranged by|bearb\.?|satz:?)"
+    r"\s*(?:von|by)?\s*:?\s*(?P<arr>[^)]+)\)?$", re.I)
+_BY = re.compile(r"^(?:by|von)\s+(?P<name>.+)$", re.I)
+_RAUSCHEN = re.compile(
+    r"(?i)^(?:copyright|©|\(c\)|alle rechte|all rights|www\.|http|seite|page|verlag|edition|"
+    r"tempo|allegro|andante|moderato|marschtempo|marcia|maestoso|adagio|largo|presto|vivace|"
+    r"langsam|gemütlich|frisch)|^\s*[♩=\d\s.,]+$")
+
+
+def _name(text):
+    return text.strip(" :,-–()")
+
+
+def _aus_header(zeilen, breite):
+    info = {"titel": "", "stimme": "", "komponist": "", "arrangeur": ""}
+    benutzt = set()
+
+    # Stimme: Zeile mit Instrumentenbezeichnung, die möglichst die ganze Zeile ausmacht
+    beste = None
+    for i, z in enumerate(zeilen):
+        t = finde_stimme(z["text"])
+        if t and t[1] >= 0.4 and (beste is None or t[1] > beste[1][1]):
+            beste = (i, t)
+    if beste:
+        info["stimme"] = beste[1][0]
+        benutzt.add(beste[0])
+
+    # Beschriftete Zeilen
+    for i, z in enumerate(zeilen):
+        if i in benutzt:
+            continue
+        t = z["text"]
+        m = _KOMP_LABEL.match(t)
+        if m:
+            name = m.group("name")
+            m2 = _KOMP_ARR.match(name)
+            if m2:
+                info["komponist"] = info["komponist"] or _name(m2.group("komp"))
+                info["arrangeur"] = info["arrangeur"] or _name(m2.group("arr"))
+            else:
+                info["komponist"] = info["komponist"] or _name(name)
+            benutzt.add(i)
+            continue
+        m = _ARR_LABEL.match(t)
+        if m and len(t) < 80:
+            info["arrangeur"] = info["arrangeur"] or _name(m.group("name"))
+            benutzt.add(i)
+            continue
+        m = _KOMP_ARR.match(t)
+        if m and z["x0"] > breite * 0.4:
+            info["komponist"] = info["komponist"] or _name(m.group("komp"))
+            info["arrangeur"] = info["arrangeur"] or _name(m.group("arr"))
+            benutzt.add(i)
+
+    # Titel: größte Schrift (bei Gleichstand: weiter oben)
+    kandidaten = [(i, z) for i, z in enumerate(zeilen)
+                  if i not in benutzt and _buchstaben(z["text"]) >= 3 and not _RAUSCHEN.search(z["text"])]
+    if kandidaten:
+        i, z = max(kandidaten, key=lambda iz: (round(iz[1]["s"], 1), iz[1]["y"]))
+        info["titel"] = z["text"]
+        benutzt.add(i)
+        titel_groesse = z["s"]
+    else:
+        titel_groesse = 0
+
+    # Komponist ohne Beschriftung: rechtsbündiger Text, kleiner als der Titel
+    if not info["komponist"]:
+        for i, z in enumerate(zeilen):
+            if i in benutzt or _RAUSCHEN.search(z["text"]):
+                continue
+            mitte = (z["x0"] + z["x1"]) / 2
+            if mitte > breite * 0.6 and z["x0"] > breite * 0.4 and (not titel_groesse or z["s"] <= titel_groesse):
+                m = _BY.match(z["text"])
+                info["komponist"] = _name(m.group("name") if m else z["text"])
+                benutzt.add(i)
+                break
+    return info
+
+
+def _aus_dateiname(dateiname):
+    stamm = os.path.splitext(os.path.basename(dateiname or ""))[0]
+    stamm = re.sub(r"[_]+", " ", stamm)
+    info = {"titel": "", "stimme": ""}
+    m = None
+    for kand in STIMME_RE.finditer(stamm):
+        m = kand  # letzte Instrumentenangabe im Namen ist meist die Stimme
+    if m:
+        info["stimme"] = _stimme_aus_match(m)
+        stamm = (stamm[:m.start()] + " " + stamm[m.end():])
+    stamm = re.sub(r"^\s*\d{1,4}\s*[-.)]?\s+", "", stamm)          # führende Archivnummer
+    info["titel"] = re.sub(r"\s+", " ", stamm).strip(" -–_.,()")
+    return info
+
+
+def analysiere_pdf(pfad, dateiname=""):
+    """Gibt dict mit titel, stimme, komponist, arrangeur, rohtext, quelle, seiten zurück."""
+    info = {"titel": "", "stimme": "", "komponist": "", "arrangeur": "",
+            "rohtext": "", "quelle": "keine", "seiten": 0}
+    try:
+        reader = PdfReader(pfad)
+        info["seiten"] = len(reader.pages)
+        seite = reader.pages[0]
+        box = seite.mediabox
+        breite, hoehe = float(box.width), float(box.height)
+        unten = float(box.bottom)
+
+        zeilen = _zeilen(_fragmente(seite))
+        if zeilen:
+            header = [z for z in zeilen if z["y"] >= unten + hoehe * 0.62]
+            if not header:
+                header = zeilen[:12]
+            info["rohtext"] = "\n".join(z["text"] for z in header)[:2000]
+            info.update(_aus_header(header, breite))
+            info["quelle"] = "pdf"
+        else:
+            text = _saeubern(seite.extract_text() or "")
+            if text:
+                info["rohtext"] = text[:2000]
+    except Exception as e:  # defekte / verschlüsselte PDFs
+        info["rohtext"] = f"PDF konnte nicht gelesen werden: {e}"
+
+    datei = _aus_dateiname(dateiname or pfad)
+    if not info["stimme"] and datei["stimme"]:
+        info["stimme"] = datei["stimme"]
+        info["quelle"] = "dateiname" if info["quelle"] == "keine" else info["quelle"]
+    if not info["titel"] and datei["titel"]:
+        info["titel"] = datei["titel"]
+        info["quelle"] = "dateiname" if info["quelle"] == "keine" else info["quelle"]
+    return info
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    for p in sys.argv[1:]:
+        print(p)
+        print(json.dumps(analysiere_pdf(p, p), ensure_ascii=False, indent=2))

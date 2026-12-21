@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block titel %}Archiv{% endblock %}
+{% block inhalt %}
+<div class="zeile">
+  <h1>Archiv <small>{{ stuecke|length }} Stücke · {{ gesamt }} Stimmen</small></h1>
+  <div class="knoepfe">
+    <a class="knopf primaer" href="{{ url_for('einlesen') }}">+ Noten einlesen</a>
+    <a class="knopf" href="{{ url_for('export_csv') }}">Export (CSV)</a>
+  </div>
+</div>
+<form class="suche">
+  <input type="search" name="q" value="{{ q }}" placeholder="Suche nach Titel, Komponist, Arrangeur oder Stimme …">
+  <button>Suchen</button>
+</form>
+{% if not stuecke %}
+  <div class="karte leer">{% if q %}Nichts gefunden.{% else %}Noch keine Noten im Archiv. <a href="{{ url_for('einlesen') }}">Jetzt einlesen</a>{% endif %}</div>
+{% else %}
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Titel</th><th>Komponist</th><th>Arrangeur</th><th>Stimmen</th></tr></thead>
+  <tbody>
+  {% for st in stuecke %}
+    <tr>
+      <td><a href="{{ url_for('stueck', stid=st.id) }}"><b>{{ st.titel }}</b></a></td>
+      <td>{{ st.komponist or '–' }}</td>
+      <td>{{ st.arrangeur or '–' }}</td>
+      <td class="stimmen">
+        {% for s in stimmen.get(st.id, []) %}
+          <a class="etikett {{ '' if s.geprueft else 'gelb' }}" href="{{ url_for('stimme_bearbeiten', sid=s.id) }}" title="{{ 'geprüft' if s.geprueft else 'noch nicht geprüft' }}">{{ s.stimme or '?' }}</a>
+        {% endfor %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

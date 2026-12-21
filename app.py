@@ -1,0 +1,777 @@
+"""Notenarchiv – digitale Notenverwaltung für Musikkapellen.
+
+Rollen:
+  admin     – legt Benutzer an, vergibt Rollen; hat zusätzlich alle Archivar-Rechte
+  archivar  – liest Noten ein (PDF), bearbeitet Daten, verwaltet Mappen und Freigaben
+  musikant  – sieht nur seine eigenen Stimmen in den für ihn freigegebenen Mappen
+"""
+import csv
+import io
+import os
+import re
+import secrets
+import sqlite3
+import uuid
+import zipfile
+from functools import wraps
+
+from flask import (Flask, Response, abort, flash, g, redirect, render_template,
+                   request, send_file, session, url_for)
+from flask_login import (LoginManager, UserMixin, current_user, login_required,
+                         login_user, logout_user)
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from pdf_header import (analysiere_pdf, normalisiere_stimme, stimme_schluessel,
+                        titel_schluessel)
+
+BASIS = os.path.dirname(os.path.abspath(__file__))
+DATEN = os.environ.get("NOTENARCHIV_DATEN", os.path.join(BASIS, "daten"))
+PDF_ORDNER = os.path.join(DATEN, "pdfs")
+DB_PFAD = os.path.join(DATEN, "noten.db")
+os.makedirs(PDF_ORDNER, exist_ok=True)
+
+
+def _geheimschluessel():
+    pfad = os.path.join(DATEN, "secret.key")
+    if not os.path.exists(pfad):
+        with open(pfad, "w") as f:
+            f.write(secrets.token_hex(32))
+    with open(pfad) as f:
+        return f.read().strip()
+
+
+app = Flask(__name__)
+app.config.update(SECRET_KEY=_geheimschluessel(), MAX_CONTENT_LENGTH=500 * 1024 * 1024,
+                  SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+
+ROLLEN = {"admin": "Administrator", "archivar": "Archivar", "musikant": "Musikant"}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS benutzer(
+  id INTEGER PRIMARY KEY,
+  benutzername TEXT UNIQUE NOT NULL COLLATE NOCASE,
+  name TEXT,
+  passwort TEXT NOT NULL,
+  rolle TEXT NOT NULL CHECK(rolle IN ('admin','archivar','musikant')),
+  aktiv INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS benutzer_stimmen(
+  benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
+  stimme TEXT NOT NULL,
+  PRIMARY KEY(benutzer_id, stimme));
+CREATE TABLE IF NOT EXISTS stuecke(
+  id INTEGER PRIMARY KEY,
+  titel TEXT NOT NULL,
+  komponist TEXT DEFAULT '',
+  arrangeur TEXT DEFAULT '',
+  notiz TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS stimmen(
+  id INTEGER PRIMARY KEY,
+  stueck_id INTEGER NOT NULL REFERENCES stuecke(id) ON DELETE CASCADE,
+  stimme TEXT NOT NULL DEFAULT '',
+  datei TEXT NOT NULL,
+  originalname TEXT,
+  rohtext TEXT,
+  quelle TEXT,
+  geprueft INTEGER NOT NULL DEFAULT 0,
+  hochgeladen TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS mappen(
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  beschreibung TEXT DEFAULT '',
+  erstellt TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS mappe_stuecke(
+  mappe_id INTEGER NOT NULL REFERENCES mappen(id) ON DELETE CASCADE,
+  stueck_id INTEGER NOT NULL REFERENCES stuecke(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(mappe_id, stueck_id));
+CREATE TABLE IF NOT EXISTS mappe_freigaben(
+  mappe_id INTEGER NOT NULL REFERENCES mappen(id) ON DELETE CASCADE,
+  benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
+  PRIMARY KEY(mappe_id, benutzer_id));
+"""
+
+
+# --------------------------------------------------------------------------- Datenbank
+
+def db():
+    if "db" not in g:
+        con = sqlite3.connect(DB_PFAD)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys = ON")
+        con.create_function("tkey", 1, titel_schluessel)
+        g.db = con
+    return g.db
+
+
+@app.teardown_appcontext
+def _db_schliessen(_exc):
+    con = g.pop("db", None)
+    if con is not None:
+        con.close()
+
+
+def db_init():
+    con = sqlite3.connect(DB_PFAD)
+    con.executescript(SCHEMA)
+    con.close()
+
+
+db_init()
+
+
+def eins(sql, *args):
+    return db().execute(sql, args).fetchone()
+
+
+def alle(sql, *args):
+    return db().execute(sql, args).fetchall()
+
+
+# --------------------------------------------------------------------------- Login & Rechte
+
+login_manager = LoginManager(app)
+login_manager.login_view = "anmelden"
+login_manager.login_message = "Bitte melde dich an."
+
+
+class Benutzer(UserMixin):
+    def __init__(self, row):
+        self.id = row["id"]
+        self.benutzername = row["benutzername"]
+        self.name = row["name"] or row["benutzername"]
+        self.rolle = row["rolle"]
+
+    @property
+    def ist_admin(self):
+        return self.rolle == "admin"
+
+    @property
+    def ist_archivar(self):
+        return self.rolle in ("admin", "archivar")
+
+    def stimmen(self):
+        return [r["stimme"] for r in alle(
+            "SELECT stimme FROM benutzer_stimmen WHERE benutzer_id=? ORDER BY stimme", self.id)]
+
+
+@login_manager.user_loader
+def _benutzer_laden(uid):
+    row = eins("SELECT * FROM benutzer WHERE id=? AND aktiv=1", uid)
+    return Benutzer(row) if row else None
+
+
+def rolle(*rollen):
+    def deko(f):
+        @wraps(f)
+        @login_required
+        def inner(*a, **kw):
+            if current_user.rolle not in rollen:
+                abort(403)
+            return f(*a, **kw)
+        return inner
+    return deko
+
+
+archivar_noetig = rolle("admin", "archivar")
+admin_noetig = rolle("admin")
+
+
+def csrf_token():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_hex(16)
+    return session["csrf"]
+
+
+app.jinja_env.globals.update(csrf_token=csrf_token, ROLLEN=ROLLEN)
+
+
+@app.context_processor
+def _kontext():
+    offen = 0
+    if current_user.is_authenticated and current_user.ist_archivar:
+        offen = eins("SELECT COUNT(*) n FROM stimmen WHERE geprueft=0")["n"]
+    return {"offen_zu_pruefen": offen}
+
+
+@app.before_request
+def _vorab():
+    if request.endpoint in ("static",):
+        return
+    if request.method == "POST":
+        token = request.form.get("csrf", "")
+        if not token or not secrets.compare_digest(token, session.get("csrf", "")):
+            abort(400, "Ungültiges Formular – bitte Seite neu laden.")
+    if request.endpoint != "einrichten" and eins("SELECT COUNT(*) n FROM benutzer")["n"] == 0:
+        return redirect(url_for("einrichten"))
+
+
+@app.route("/einrichten", methods=["GET", "POST"])
+def einrichten():
+    if eins("SELECT COUNT(*) n FROM benutzer")["n"] > 0:
+        return redirect(url_for("start"))
+    if request.method == "POST":
+        bn = request.form.get("benutzername", "").strip()
+        pw = request.form.get("passwort", "")
+        if not bn or len(pw) < 8:
+            flash("Benutzername angeben und Passwort mit mindestens 8 Zeichen wählen.", "fehler")
+        elif pw != request.form.get("passwort2"):
+            flash("Die Passwörter stimmen nicht überein.", "fehler")
+        else:
+            db().execute("INSERT INTO benutzer(benutzername,name,passwort,rolle) VALUES(?,?,?,'admin')",
+                         (bn, request.form.get("name", "").strip(), generate_password_hash(pw)))
+            db().commit()
+            flash("Administrator angelegt. Du kannst dich jetzt anmelden.", "ok")
+            return redirect(url_for("anmelden"))
+    return render_template("einrichten.html")
+
+
+@app.route("/anmelden", methods=["GET", "POST"])
+def anmelden():
+    if current_user.is_authenticated:
+        return redirect(url_for("start"))
+    if request.method == "POST":
+        row = eins("SELECT * FROM benutzer WHERE benutzername=? AND aktiv=1",
+                   request.form.get("benutzername", "").strip())
+        if row and check_password_hash(row["passwort"], request.form.get("passwort", "")):
+            login_user(Benutzer(row))
+            return redirect(url_for("start"))
+        flash("Benutzername oder Passwort falsch.", "fehler")
+    return render_template("anmelden.html")
+
+
+@app.route("/abmelden", methods=["POST"])
+@login_required
+def abmelden():
+    logout_user()
+    return redirect(url_for("anmelden"))
+
+
+@app.route("/passwort", methods=["GET", "POST"])
+@login_required
+def passwort():
+    if request.method == "POST":
+        row = eins("SELECT * FROM benutzer WHERE id=?", current_user.id)
+        neu = request.form.get("neu", "")
+        if not check_password_hash(row["passwort"], request.form.get("alt", "")):
+            flash("Das aktuelle Passwort ist falsch.", "fehler")
+        elif len(neu) < 8 or neu != request.form.get("neu2"):
+            flash("Neues Passwort: mindestens 8 Zeichen und beide Eingaben gleich.", "fehler")
+        else:
+            db().execute("UPDATE benutzer SET passwort=? WHERE id=?", (generate_password_hash(neu), current_user.id))
+            db().commit()
+            flash("Passwort geändert.", "ok")
+            return redirect(url_for("start"))
+    return render_template("passwort.html")
+
+
+@app.route("/")
+@login_required
+def start():
+    if current_user.ist_archivar:
+        return redirect(url_for("archiv"))
+    return redirect(url_for("meine_noten"))
+
+
+# --------------------------------------------------------------------------- Hilfsfunktionen
+
+def stueck_finden_oder_anlegen(titel, komponist="", arrangeur=""):
+    row = eins("SELECT * FROM stuecke WHERE tkey(titel)=?", titel_schluessel(titel))
+    if row:
+        if (komponist and not row["komponist"]) or (arrangeur and not row["arrangeur"]):
+            db().execute("UPDATE stuecke SET komponist=?, arrangeur=? WHERE id=?",
+                         (row["komponist"] or komponist, row["arrangeur"] or arrangeur, row["id"]))
+        return row["id"]
+    return db().execute("INSERT INTO stuecke(titel,komponist,arrangeur) VALUES(?,?,?)",
+                        (titel, komponist or "", arrangeur or "")).lastrowid
+
+
+def leere_stuecke_entfernen():
+    db().execute("DELETE FROM stuecke WHERE id NOT IN (SELECT stueck_id FROM stimmen)")
+
+
+def datei_loeschen(name):
+    pfad = os.path.join(PDF_ORDNER, os.path.basename(name))
+    if os.path.exists(pfad):
+        os.remove(pfad)
+
+
+def stimme_speichern(stimme_id, titel, komponist, arrangeur, stimme):
+    """Speichert die Daten einer Stimme. Ändert sich der Titel, wird die Stimme dem
+    passenden Stück zugeordnet (oder ein neues Stück angelegt)."""
+    row = eins("SELECT s.*, st.titel FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id WHERE s.id=?", stimme_id)
+    if not row:
+        return
+    titel = titel.strip() or row["titel"]
+    alt = row["stueck_id"]
+    if titel_schluessel(titel) == titel_schluessel(row["titel"]):
+        db().execute("UPDATE stuecke SET titel=?, komponist=?, arrangeur=? WHERE id=?",
+                     (titel, komponist, arrangeur, alt))
+        ziel = alt
+    else:
+        vorhanden = eins("SELECT id FROM stuecke WHERE tkey(titel)=? AND id<>?", titel_schluessel(titel), alt)
+        if vorhanden:
+            ziel = vorhanden["id"]
+            if komponist or arrangeur:
+                db().execute("UPDATE stuecke SET komponist=COALESCE(NULLIF(?,''),komponist), "
+                             "arrangeur=COALESCE(NULLIF(?,''),arrangeur) WHERE id=?", (komponist, arrangeur, ziel))
+        elif eins("SELECT COUNT(*) n FROM stimmen WHERE stueck_id=?", alt)["n"] == 1:
+            db().execute("UPDATE stuecke SET titel=?, komponist=?, arrangeur=? WHERE id=?",
+                         (titel, komponist, arrangeur, alt))
+            ziel = alt
+        else:
+            ziel = db().execute("INSERT INTO stuecke(titel,komponist,arrangeur) VALUES(?,?,?)",
+                                (titel, komponist, arrangeur)).lastrowid
+    db().execute("UPDATE stimmen SET stueck_id=?, stimme=?, geprueft=1 WHERE id=?",
+                 (ziel, normalisiere_stimme(stimme), stimme_id))
+    leere_stuecke_entfernen()
+
+
+def bekannte_stimmen():
+    namen = {r["stimme"] for r in alle("SELECT DISTINCT stimme FROM stimmen WHERE stimme<>''")}
+    namen |= {r["stimme"] for r in alle("SELECT DISTINCT stimme FROM benutzer_stimmen")}
+
+    def sortierung(s):
+        m = re.match(r"(\d)", s)
+        return (re.sub(r"^[\d./\s]+", "", s).casefold(), m.group(1) if m else "0")
+    return sorted(namen, key=sortierung)
+
+
+def mappe_stuecke(mappe_id):
+    return alle("""SELECT st.*, ms.position FROM mappe_stuecke ms JOIN stuecke st ON st.id=ms.stueck_id
+                   WHERE ms.mappe_id=? ORDER BY ms.position, st.titel""", mappe_id)
+
+
+def musikant_stimmen_in_mappe(benutzer, mappe_id):
+    """[(stueck, [stimmen des Musikanten])] in der Reihenfolge der Mappe."""
+    schluessel = {stimme_schluessel(s) for s in benutzer.stimmen()}
+    ergebnis = []
+    for st in mappe_stuecke(mappe_id):
+        teile = [s for s in alle("SELECT * FROM stimmen WHERE stueck_id=? ORDER BY stimme", st["id"])
+                 if s["stimme"] and stimme_schluessel(s["stimme"]) in schluessel]
+        ergebnis.append((st, teile))
+    return ergebnis
+
+
+def musikant_darf(stimme_row):
+    if stimme_schluessel(stimme_row["stimme"]) not in {stimme_schluessel(s) for s in current_user.stimmen()}:
+        return False
+    return eins("""SELECT 1 FROM mappe_freigaben f JOIN mappe_stuecke ms ON ms.mappe_id=f.mappe_id
+                   WHERE f.benutzer_id=? AND ms.stueck_id=?""", current_user.id, stimme_row["stueck_id"]) is not None
+
+
+def dateiname_sicher(text):
+    text = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", text or "").strip()
+    return re.sub(r"\s+", " ", text)[:120] or "Noten"
+
+
+# --------------------------------------------------------------------------- Archiv (Archivar)
+
+@app.route("/archiv")
+@archivar_noetig
+def archiv():
+    q = request.args.get("q", "").strip()
+    sql = "SELECT st.*, (SELECT COUNT(*) FROM stimmen s WHERE s.stueck_id=st.id) anzahl FROM stuecke st"
+    args = []
+    if q:
+        like = f"%{q}%"
+        sql += """ WHERE st.titel LIKE ? OR st.komponist LIKE ? OR st.arrangeur LIKE ?
+                   OR st.id IN (SELECT stueck_id FROM stimmen WHERE stimme LIKE ?)"""
+        args = [like] * 4
+    stuecke = alle(sql + " ORDER BY st.titel COLLATE NOCASE", *args)
+    stimmen = {}
+    for s in alle("SELECT * FROM stimmen ORDER BY stimme"):
+        stimmen.setdefault(s["stueck_id"], []).append(s)
+    return render_template("archiv.html", stuecke=stuecke, stimmen=stimmen, q=q,
+                           gesamt=eins("SELECT COUNT(*) n FROM stimmen")["n"])
+
+
+@app.route("/einlesen", methods=["GET", "POST"])
+@archivar_noetig
+def einlesen():
+    if request.method == "POST":
+        anzahl, fehler = 0, []
+        for f in request.files.getlist("pdfs"):
+            if not f or not f.filename:
+                continue
+            if not f.filename.lower().endswith(".pdf"):
+                fehler.append(f"{f.filename}: keine PDF-Datei")
+                continue
+            name = uuid.uuid4().hex + ".pdf"
+            pfad = os.path.join(PDF_ORDNER, name)
+            f.save(pfad)
+            with open(pfad, "rb") as fh:
+                if fh.read(5) != b"%PDF-":
+                    os.remove(pfad)
+                    fehler.append(f"{f.filename}: Datei ist keine gültige PDF")
+                    continue
+            info = analysiere_pdf(pfad, f.filename)
+            titel = info["titel"] or os.path.splitext(f.filename)[0]
+            sid = stueck_finden_oder_anlegen(titel, info["komponist"], info["arrangeur"])
+            db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle, geprueft)
+                            VALUES(?,?,?,?,?,?,0)""",
+                         (sid, info["stimme"], name, f.filename, info["rohtext"], info["quelle"]))
+            anzahl += 1
+        db().commit()
+        if anzahl:
+            flash(f"{anzahl} Datei(en) eingelesen. Bitte die erkannten Daten prüfen.", "ok")
+        for fe in fehler:
+            flash(fe, "fehler")
+        return redirect(url_for("pruefen") if anzahl else url_for("einlesen"))
+    return render_template("einlesen.html")
+
+
+@app.route("/pruefen", methods=["GET", "POST"])
+@archivar_noetig
+def pruefen():
+    if request.method == "POST":
+        if request.form.get("loeschen"):
+            return stimme_loeschen_intern(int(request.form["loeschen"]), url_for("pruefen"))
+        n = 0
+        for sid in request.form.getlist("ids"):
+            if request.form.get(f"ok_{sid}"):
+                stimme_speichern(int(sid), request.form.get(f"titel_{sid}", ""),
+                                 request.form.get(f"komponist_{sid}", "").strip(),
+                                 request.form.get(f"arrangeur_{sid}", "").strip(),
+                                 request.form.get(f"stimme_{sid}", ""))
+                n += 1
+        db().commit()
+        flash(f"{n} Stimme(n) übernommen.", "ok")
+        return redirect(url_for("pruefen"))
+    eintraege = alle("""SELECT s.*, st.titel, st.komponist, st.arrangeur FROM stimmen s
+                        JOIN stuecke st ON st.id=s.stueck_id WHERE s.geprueft=0 ORDER BY s.id""")
+    return render_template("pruefen.html", eintraege=eintraege, bekannte=bekannte_stimmen())
+
+
+@app.route("/stimme/<int:sid>", methods=["GET", "POST"])
+@archivar_noetig
+def stimme_bearbeiten(sid):
+    row = eins("""SELECT s.*, st.titel, st.komponist, st.arrangeur FROM stimmen s
+                  JOIN stuecke st ON st.id=s.stueck_id WHERE s.id=?""", sid)
+    if not row:
+        abort(404)
+    if request.method == "POST":
+        stimme_speichern(sid, request.form.get("titel", ""), request.form.get("komponist", "").strip(),
+                         request.form.get("arrangeur", "").strip(), request.form.get("stimme", ""))
+        db().commit()
+        flash("Gespeichert.", "ok")
+        naechste = eins("SELECT id FROM stimmen WHERE geprueft=0 ORDER BY id")
+        if request.form.get("weiter") and naechste:
+            return redirect(url_for("stimme_bearbeiten", sid=naechste["id"]))
+        neu = eins("SELECT stueck_id FROM stimmen WHERE id=?", sid)
+        return redirect(url_for("stueck", stid=neu["stueck_id"]))
+    titel = [r["titel"] for r in alle("SELECT titel FROM stuecke ORDER BY titel COLLATE NOCASE")]
+    return render_template("stimme.html", s=row, bekannte=bekannte_stimmen(), titel_liste=titel)
+
+
+def stimme_loeschen_intern(sid, ziel):
+    row = eins("SELECT * FROM stimmen WHERE id=?", sid)
+    if row:
+        db().execute("DELETE FROM stimmen WHERE id=?", (sid,))
+        leere_stuecke_entfernen()
+        db().commit()
+        datei_loeschen(row["datei"])
+        flash(f"Stimme „{row['stimme'] or row['originalname']}“ gelöscht.", "ok")
+    return redirect(ziel)
+
+
+@app.route("/stimme/<int:sid>/loeschen", methods=["POST"])
+@archivar_noetig
+def stimme_loeschen(sid):
+    row = eins("SELECT stueck_id FROM stimmen WHERE id=?", sid)
+    ziel = url_for("archiv")
+    if row and eins("SELECT COUNT(*) n FROM stimmen WHERE stueck_id=?", row["stueck_id"])["n"] > 1:
+        ziel = url_for("stueck", stid=row["stueck_id"])
+    return stimme_loeschen_intern(sid, ziel)
+
+
+@app.route("/stimme/<int:sid>/pdf")
+@login_required
+def stimme_pdf(sid):
+    row = eins("SELECT s.*, st.titel FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id WHERE s.id=?", sid)
+    if not row:
+        abort(404)
+    if not current_user.ist_archivar and not musikant_darf(row):
+        abort(403)
+    name = dateiname_sicher(f"{row['titel']} - {row['stimme'] or 'Stimme'}") + ".pdf"
+    return send_file(os.path.join(PDF_ORDNER, row["datei"]), mimetype="application/pdf",
+                     as_attachment=bool(request.args.get("download")), download_name=name)
+
+
+@app.route("/stueck/<int:stid>", methods=["GET", "POST"])
+@archivar_noetig
+def stueck(stid):
+    st = eins("SELECT * FROM stuecke WHERE id=?", stid)
+    if not st:
+        abort(404)
+    if request.method == "POST":
+        titel = request.form.get("titel", "").strip() or st["titel"]
+        komp = request.form.get("komponist", "").strip()
+        arr = request.form.get("arrangeur", "").strip()
+        notiz = request.form.get("notiz", "").strip()
+        anderes = eins("SELECT * FROM stuecke WHERE tkey(titel)=? AND id<>?", titel_schluessel(titel), stid)
+        if anderes:  # gleicher Titel existiert schon -> zusammenführen
+            db().execute("UPDATE stimmen SET stueck_id=? WHERE stueck_id=?", (anderes["id"], stid))
+            db().execute("""INSERT OR IGNORE INTO mappe_stuecke(mappe_id, stueck_id, position)
+                            SELECT mappe_id, ?, position FROM mappe_stuecke WHERE stueck_id=?""", (anderes["id"], stid))
+            db().execute("UPDATE stuecke SET komponist=?, arrangeur=?, notiz=? WHERE id=?",
+                         (komp or anderes["komponist"], arr or anderes["arrangeur"], notiz or anderes["notiz"], anderes["id"]))
+            db().execute("DELETE FROM stuecke WHERE id=?", (stid,))
+            db().commit()
+            flash(f"Mit dem vorhandenen Stück „{anderes['titel']}“ zusammengeführt.", "ok")
+            return redirect(url_for("stueck", stid=anderes["id"]))
+        db().execute("UPDATE stuecke SET titel=?, komponist=?, arrangeur=?, notiz=? WHERE id=?",
+                     (titel, komp, arr, notiz, stid))
+        db().commit()
+        flash("Stück gespeichert.", "ok")
+        return redirect(url_for("stueck", stid=stid))
+    stimmen = alle("SELECT * FROM stimmen WHERE stueck_id=? ORDER BY stimme", stid)
+    in_mappen = alle("""SELECT m.* FROM mappen m JOIN mappe_stuecke ms ON ms.mappe_id=m.id
+                        WHERE ms.stueck_id=? ORDER BY m.name""", stid)
+    mappen = alle("SELECT * FROM mappen ORDER BY name")
+    return render_template("stueck.html", st=st, stimmen=stimmen, in_mappen=in_mappen, mappen=mappen)
+
+
+@app.route("/stueck/<int:stid>/loeschen", methods=["POST"])
+@archivar_noetig
+def stueck_loeschen(stid):
+    st = eins("SELECT * FROM stuecke WHERE id=?", stid)
+    if st:
+        dateien = [r["datei"] for r in alle("SELECT datei FROM stimmen WHERE stueck_id=?", stid)]
+        db().execute("DELETE FROM stuecke WHERE id=?", (stid,))
+        db().commit()
+        for d in dateien:
+            datei_loeschen(d)
+        flash(f"Stück „{st['titel']}“ mit {len(dateien)} Stimme(n) gelöscht.", "ok")
+    return redirect(url_for("archiv"))
+
+
+@app.route("/export.csv")
+@archivar_noetig
+def export_csv():
+    puffer = io.StringIO()
+    w = csv.writer(puffer, delimiter=";")
+    w.writerow(["Titel", "Komponist", "Arrangeur", "Stimme", "Originaldatei", "Geprüft", "Mappen"])
+    for r in alle("""SELECT st.titel, st.komponist, st.arrangeur, s.stimme, s.originalname, s.geprueft,
+                     (SELECT GROUP_CONCAT(m.name, ', ') FROM mappen m JOIN mappe_stuecke ms ON ms.mappe_id=m.id
+                      WHERE ms.stueck_id=st.id) mappen
+                     FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                     ORDER BY st.titel COLLATE NOCASE, s.stimme"""):
+        w.writerow([r["titel"], r["komponist"], r["arrangeur"], r["stimme"], r["originalname"],
+                    "ja" if r["geprueft"] else "nein", r["mappen"] or ""])
+    return Response("\ufeff" + puffer.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=notenarchiv.csv"})
+
+
+# --------------------------------------------------------------------------- Mappen
+
+@app.route("/mappen", methods=["GET", "POST"])
+@archivar_noetig
+def mappen():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        if name:
+            mid = db().execute("INSERT INTO mappen(name, beschreibung) VALUES(?,?)",
+                               (name, request.form.get("beschreibung", "").strip())).lastrowid
+            db().commit()
+            return redirect(url_for("mappe", mid=mid))
+    liste = alle("""SELECT m.*, (SELECT COUNT(*) FROM mappe_stuecke WHERE mappe_id=m.id) stuecke,
+                    (SELECT COUNT(*) FROM mappe_freigaben WHERE mappe_id=m.id) freigaben
+                    FROM mappen m ORDER BY m.name COLLATE NOCASE""")
+    return render_template("mappen.html", mappen=liste)
+
+
+@app.route("/mappe/<int:mid>", methods=["GET", "POST"])
+@archivar_noetig
+def mappe(mid):
+    m = eins("SELECT * FROM mappen WHERE id=?", mid)
+    if not m:
+        abort(404)
+    if request.method == "POST":
+        aktion = request.form.get("aktion")
+        stid = request.form.get("stueck_id", type=int)
+        if aktion == "hinzufuegen":
+            ids = request.form.getlist("stueck_ids", type=int) or ([stid] if stid else [])
+            pos = eins("SELECT COALESCE(MAX(position),0) p FROM mappe_stuecke WHERE mappe_id=?", mid)["p"]
+            for i in ids:
+                pos += 1
+                db().execute("INSERT OR IGNORE INTO mappe_stuecke(mappe_id, stueck_id, position) VALUES(?,?,?)",
+                             (mid, i, pos))
+        elif aktion == "entfernen":
+            db().execute("DELETE FROM mappe_stuecke WHERE mappe_id=? AND stueck_id=?", (mid, stid))
+        elif aktion in ("hoch", "runter"):
+            liste = [r["id"] for r in mappe_stuecke(mid)]
+            if stid in liste:
+                i = liste.index(stid)
+                j = i - 1 if aktion == "hoch" else i + 1
+                if 0 <= j < len(liste):
+                    liste[i], liste[j] = liste[j], liste[i]
+                for p, s in enumerate(liste, 1):
+                    db().execute("UPDATE mappe_stuecke SET position=? WHERE mappe_id=? AND stueck_id=?", (p, mid, s))
+        elif aktion == "freigaben":
+            db().execute("DELETE FROM mappe_freigaben WHERE mappe_id=?", (mid,))
+            for uid in request.form.getlist("benutzer", type=int):
+                db().execute("INSERT OR IGNORE INTO mappe_freigaben(mappe_id, benutzer_id) VALUES(?,?)", (mid, uid))
+            flash("Freigaben gespeichert.", "ok")
+        elif aktion == "umbenennen":
+            name = request.form.get("name", "").strip() or m["name"]
+            db().execute("UPDATE mappen SET name=?, beschreibung=? WHERE id=?",
+                         (name, request.form.get("beschreibung", "").strip(), mid))
+        elif aktion == "loeschen":
+            db().execute("DELETE FROM mappen WHERE id=?", (mid,))
+            db().commit()
+            flash(f"Mappe „{m['name']}“ gelöscht (die Noten bleiben im Archiv).", "ok")
+            return redirect(url_for("mappen"))
+        db().commit()
+        return redirect(url_for("mappe", mid=mid) + ("#freigaben" if aktion == "freigaben" else ""))
+
+    stuecke = mappe_stuecke(mid)
+    stimmen = {}
+    for s in alle("""SELECT s.* FROM stimmen s JOIN mappe_stuecke ms ON ms.stueck_id=s.stueck_id
+                     WHERE ms.mappe_id=? ORDER BY s.stimme""", mid):
+        stimmen.setdefault(s["stueck_id"], []).append(s)
+    verfuegbar = alle("""SELECT * FROM stuecke WHERE id NOT IN (SELECT stueck_id FROM mappe_stuecke WHERE mappe_id=?)
+                         ORDER BY titel COLLATE NOCASE""", mid)
+    freigegeben = {r["benutzer_id"] for r in alle("SELECT benutzer_id FROM mappe_freigaben WHERE mappe_id=?", mid)}
+    musikanten = []
+    for b in alle("SELECT * FROM benutzer WHERE rolle='musikant' AND aktiv=1 ORDER BY name, benutzername"):
+        eigene = [r["stimme"] for r in alle("SELECT stimme FROM benutzer_stimmen WHERE benutzer_id=?", b["id"])]
+        keys = {stimme_schluessel(x) for x in eigene}
+        fehlend = [st["titel"] for st in stuecke
+                   if not any(stimme_schluessel(s["stimme"]) in keys for s in stimmen.get(st["id"], []))]
+        musikanten.append({"b": b, "stimmen": eigene, "fehlend": fehlend})
+    return render_template("mappe.html", m=m, stuecke=stuecke, stimmen=stimmen, verfuegbar=verfuegbar,
+                           musikanten=musikanten, freigegeben=freigegeben)
+
+
+@app.route("/mappe/<int:mid>/zip")
+@login_required
+def mappe_zip(mid):
+    m = eins("SELECT * FROM mappen WHERE id=?", mid)
+    if not m:
+        abort(404)
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
+        if current_user.ist_archivar:
+            for nr, st in enumerate(mappe_stuecke(mid), 1):
+                for s in alle("SELECT * FROM stimmen WHERE stueck_id=?", st["id"]):
+                    ordner = dateiname_sicher(s["stimme"] or "Ohne Stimme")
+                    z.write(os.path.join(PDF_ORDNER, s["datei"]),
+                            f"{ordner}/{nr:02d} {dateiname_sicher(st['titel'])}.pdf")
+        else:
+            if not eins("SELECT 1 FROM mappe_freigaben WHERE mappe_id=? AND benutzer_id=?", mid, current_user.id):
+                abort(403)
+            for nr, (st, teile) in enumerate(musikant_stimmen_in_mappe(current_user, mid), 1):
+                for s in teile:
+                    z.write(os.path.join(PDF_ORDNER, s["datei"]),
+                            f"{nr:02d} {dateiname_sicher(st['titel'])} - {dateiname_sicher(s['stimme'])}.pdf")
+    puffer.seek(0)
+    return send_file(puffer, mimetype="application/zip", as_attachment=True,
+                     download_name=dateiname_sicher(m["name"]) + ".zip")
+
+
+# --------------------------------------------------------------------------- Musikanten & Benutzer
+
+@app.route("/musikanten", methods=["GET", "POST"])
+@archivar_noetig
+def musikanten():
+    if request.method == "POST":
+        uid = request.form.get("benutzer_id", type=int)
+        if eins("SELECT 1 FROM benutzer WHERE id=? AND rolle='musikant'", uid):
+            gewaehlt = set(request.form.getlist("stimmen"))
+            for extra in request.form.get("weitere", "").split(","):
+                if extra.strip():
+                    gewaehlt.add(normalisiere_stimme(extra))
+            db().execute("DELETE FROM benutzer_stimmen WHERE benutzer_id=?", (uid,))
+            for s in gewaehlt:
+                db().execute("INSERT OR IGNORE INTO benutzer_stimmen(benutzer_id, stimme) VALUES(?,?)", (uid, s))
+            db().commit()
+            flash("Stimmen gespeichert.", "ok")
+        return redirect(url_for("musikanten") + f"#m{uid}")
+    liste = []
+    for b in alle("SELECT * FROM benutzer WHERE rolle='musikant' ORDER BY name, benutzername"):
+        liste.append({"b": b, "stimmen": {r["stimme"] for r in alle(
+            "SELECT stimme FROM benutzer_stimmen WHERE benutzer_id=?", b["id"])}})
+    return render_template("musikanten.html", liste=liste, bekannte=bekannte_stimmen())
+
+
+@app.route("/benutzer", methods=["GET", "POST"])
+@admin_noetig
+def benutzer():
+    if request.method == "POST":
+        bn = request.form.get("benutzername", "").strip()
+        pw = request.form.get("passwort", "")
+        r = request.form.get("rolle")
+        if not bn or len(pw) < 8 or r not in ROLLEN:
+            flash("Benutzername, Rolle und Passwort (mind. 8 Zeichen) angeben.", "fehler")
+        elif eins("SELECT 1 FROM benutzer WHERE benutzername=?", bn):
+            flash("Diesen Benutzernamen gibt es schon.", "fehler")
+        else:
+            db().execute("INSERT INTO benutzer(benutzername, name, passwort, rolle) VALUES(?,?,?,?)",
+                         (bn, request.form.get("name", "").strip(), generate_password_hash(pw), r))
+            db().commit()
+            flash(f"Benutzer „{bn}“ angelegt." + (" Ordne ihm unter „Musikanten“ seine Stimme(n) zu."
+                                                   if r == "musikant" else ""), "ok")
+        return redirect(url_for("benutzer"))
+    return render_template("benutzer.html", liste=alle("SELECT * FROM benutzer ORDER BY rolle, name, benutzername"))
+
+
+@app.route("/benutzer/<int:uid>", methods=["POST"])
+@admin_noetig
+def benutzer_aendern(uid):
+    b = eins("SELECT * FROM benutzer WHERE id=?", uid)
+    if not b:
+        abort(404)
+    if request.form.get("aktion") == "loeschen":
+        if uid == current_user.id:
+            flash("Du kannst dich nicht selbst löschen.", "fehler")
+        else:
+            db().execute("DELETE FROM benutzer WHERE id=?", (uid,))
+            db().commit()
+            flash(f"Benutzer „{b['benutzername']}“ gelöscht.", "ok")
+        return redirect(url_for("benutzer"))
+    r = request.form.get("rolle", b["rolle"])
+    aktiv = 1 if request.form.get("aktiv") else 0
+    if uid == current_user.id and (r != "admin" or not aktiv):
+        flash("Du kannst dir die Admin-Rechte nicht selbst entziehen.", "fehler")
+        return redirect(url_for("benutzer"))
+    if r not in ROLLEN:
+        abort(400)
+    db().execute("UPDATE benutzer SET name=?, rolle=?, aktiv=? WHERE id=?",
+                 (request.form.get("name", "").strip(), r, aktiv, uid))
+    pw = request.form.get("passwort", "")
+    if pw:
+        if len(pw) < 8:
+            flash("Passwort nicht geändert: mindestens 8 Zeichen.", "fehler")
+        else:
+            db().execute("UPDATE benutzer SET passwort=? WHERE id=?", (generate_password_hash(pw), uid))
+    db().commit()
+    flash(f"Benutzer „{b['benutzername']}“ gespeichert.", "ok")
+    return redirect(url_for("benutzer"))
+
+
+# --------------------------------------------------------------------------- Musikant
+
+@app.route("/meine-noten")
+@login_required
+def meine_noten():
+    liste = []
+    for m in alle("""SELECT m.* FROM mappen m JOIN mappe_freigaben f ON f.mappe_id=m.id
+                     WHERE f.benutzer_id=? ORDER BY m.name COLLATE NOCASE""", current_user.id):
+        liste.append((m, musikant_stimmen_in_mappe(current_user, m["id"])))
+    return render_template("meine_noten.html", mappen=liste, meine_stimmen=current_user.stimmen())
+
+
+@app.errorhandler(403)
+def _verboten(_e):
+    return render_template("fehler.html", text="Dafür hast du keine Berechtigung."), 403
+
+
+@app.errorhandler(404)
+def _nicht_gefunden(_e):
+    return render_template("fehler.html", text="Seite nicht gefunden."), 404
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    print(f"Notenarchiv läuft auf http://localhost:{port}")
+    app.run(host=os.environ.get("HOST", "127.0.0.1"), port=port, debug=False)
