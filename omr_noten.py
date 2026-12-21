@@ -103,6 +103,61 @@ def _partitur_xml(mxl_bytes):
         return z.read(haupt)
 
 
+def takte_pruefen(inhalt):
+    """Rhythmus-Prüfung: Takte, deren Notenwerte nicht zur Taktart passen (typische Erkennungsfehler:
+    übersehene Noten, Triolen, Punktierungen). Gibt (anzahl_takte, [taktnummern]) zurück."""
+    from xml.etree import ElementTree as ET
+    xml = _partitur_xml(inhalt) if inhalt[:2] == b"PK" else inhalt
+    wurzel = ET.fromstring(xml)
+    anzahl, auffaellig = 0, []
+    for teil in wurzel.findall("part"):
+        teiler, schlaege, schlagart = 1, 4, 4
+        for takt in teil.findall("measure"):
+            attr = takt.find("attributes")
+            if attr is not None:
+                if (attr.findtext("divisions") or "").strip().isdigit():
+                    teiler = int(attr.findtext("divisions"))
+                zeit = attr.find("time")
+                if zeit is not None and zeit.findtext("beats") and zeit.findtext("beat-type"):
+                    try:
+                        schlaege = sum(int(x) for x in zeit.findtext("beats").split("+"))
+                        schlagart = int(zeit.findtext("beat-type"))
+                    except ValueError:
+                        pass
+            soll = teiler * 4 * schlaege / schlagart
+            stand = hoechst = 0
+            for e in takt:
+                dauer = e.findtext("duration")
+                if not (dauer or "").strip().lstrip("-").isdigit():
+                    continue
+                if e.tag == "note" and e.find("chord") is None and e.find("grace") is None:
+                    stand += int(dauer)
+                elif e.tag == "backup":
+                    stand -= int(dauer)
+                elif e.tag == "forward":
+                    stand += int(dauer)
+                hoechst = max(hoechst, stand)
+            anzahl += 1
+            # Auftakt (implicit) und unvollständige Takte an Wiederholungen nicht anmahnen, wenn kürzer
+            if takt.get("implicit") == "yes":
+                continue
+            if abs(hoechst - soll) > 0.01:
+                auffaellig.append(takt.get("number") or "?")
+    return anzahl, auffaellig
+
+
+def pruefbericht(inhalt):
+    """Kurzer Hinweis für die Stimme, z.B. '5 von 106 Takten rhythmisch auffällig: 7, 15, 46 …'."""
+    try:
+        anzahl, auffaellig = takte_pruefen(inhalt)
+    except Exception:
+        return ""
+    if not auffaellig:
+        return f"{anzahl} Takte, Rhythmus überall stimmig."
+    liste = ", ".join(auffaellig[:15]) + (" …" if len(auffaellig) > 15 else "")
+    return f"{len(auffaellig)} von {anzahl} Takten rhythmisch auffällig – bitte prüfen: Takt {liste}"
+
+
 def teile_zusammenfuegen(mxl_liste):
     """Mehrere von Audiveris erkannte Teile (z.B. Marsch + Trio) zu einer MusicXML zusammenfügen.
     Die Takte jedes weiteren Teils werden an die Stimme angehängt, mit Doppelstrich davor."""
@@ -176,12 +231,24 @@ def erkennen(pdf_pfad, programm=None, zeitlimit=ZEITLIMIT):
         for d in dateien:
             with open(d, "rb") as f:
                 inhalte.append(f.read())
+        hinweise = []
         if len(inhalte) == 1:
-            return inhalte[0], ""
+            ergebnis = inhalte[0]
+        else:
+            try:
+                ergebnis = teile_zusammenfuegen(inhalte)
+                hinweise.append(f"{len(inhalte)} Teile (z.B. Trio) zu einer Stimme zusammengefügt.")
+            except Exception:
+                ergebnis = inhalte[0]
+                hinweise.append(f"{len(inhalte)} Teile erkannt, nur der erste ist gespeichert.")
         try:
-            return teile_zusammenfuegen(inhalte), f"{len(inhalte)} Teile (z.B. Trio) zu einer Stimme zusammengefügt."
+            anzahl, _ = takte_pruefen(ergebnis)
         except Exception:
-            return inhalte[0], f"{len(inhalte)} Teile erkannt, nur der erste ist gespeichert."
+            anzahl = 1                       # Prüfung nicht möglich – Datei trotzdem behalten
+        if not anzahl:
+            raise OmrFehler("Keine Noten erkannt (leeres Ergebnis).")
+        hinweise.append(pruefbericht(ergebnis))
+        return ergebnis, " ".join(h for h in hinweise if h)
     finally:
         shutil.rmtree(arbeit, ignore_errors=True)
 

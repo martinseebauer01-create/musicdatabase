@@ -58,6 +58,9 @@ und Trio), werden sie zu einer Stimme zusammengefügt.
   Minuten). Sonst unter „Noten einlesen“ auf **Jetzt erkennen** oder `python omr_noten.py`.
 - **Download:** im Stück („MusicXML“ neben „PDF“), bei der Stimme, für Musikanten bei ihrer Stimme und für den
   Kapellmeister bei der Partitur.
+- **Prüfbericht:** Nach der Erkennung prüft das Archiv jeden Takt, ob die Notenwerte zur Taktart passen, und nennt
+  die auffälligen Takte bei der Stimme („5 von 106 Takten rhythmisch auffällig: Takt 7, 15 …“, im Stück: „prüfen“).
+  Falsche Tonhöhen findet diese Prüfung nicht. Leere Ergebnisse gelten als fehlgeschlagen.
 - **Fehler korrigieren:** Automatisch erkannte Noten enthalten oft Fehler, besonders bei schlechten Scans (am besten
   300 dpi, Graustufen). Die korrigierte Fassung aus MuseScore (*Exportieren → MusicXML*) bei der Stimme hochladen –
   sie ersetzt die erkannte. „Noten neu erkennen“ startet die Erkennung erneut.

@@ -1106,10 +1106,11 @@ def stimme_musicxml(sid):
                 name = uuid.uuid4().hex + endung
                 with open(os.path.join(MXL_ORDNER, name), "wb") as fh:
                     fh.write(inhalt)
-                db().execute("UPDATE stimmen SET musicxml=?, omr_status='manuell', omr_meldung='' WHERE id=?", (name, sid))
+                bericht = omr_noten.pruefbericht(inhalt)
+                db().execute("UPDATE stimmen SET musicxml=?, omr_status='manuell', omr_meldung=? WHERE id=?", (name, bericht, sid))
                 db().commit()
                 musicxml_aufraeumen()
-                flash("MusicXML-Datei gespeichert.", "ok")
+                flash("MusicXML-Datei gespeichert." + (f" {bericht}" if bericht else ""), "ok")
         return redirect(request.form.get("zurueck") or url_for("stimme_bearbeiten", sid=row["id"]))
     row = stimme_mit_zugriff(sid)
     if not row["musicxml"] or not os.path.exists(os.path.join(MXL_ORDNER, row["musicxml"])):

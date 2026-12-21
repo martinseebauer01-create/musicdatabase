@@ -56,6 +56,7 @@
           <a href="{{ url_for('aufteilen', sid=s.id) }}" title="Seiten den Stimmen zuordnen">Aufteilen</a>
           <a href="{{ url_for('stimme_pdf', sid=s.id, download=1) }}">PDF</a>
           {% if s.musicxml %}<a href="{{ url_for('stimme_musicxml', sid=s.id) }}" title="Für MuseScore, Sibelius, Finale, Dorico …">MusicXML</a>
+            {% if 'auffällig' in (s.omr_meldung or '') %}<a class="etikett gelb" href="{{ url_for('stimme_bearbeiten', sid=s.id) }}" title="{{ s.omr_meldung }}">prüfen</a>{% endif %}
           {% elif s.omr_status == 'fehler' %}<span class="etikett rot" title="{{ s.omr_meldung }}">MusicXML fehlgeschlagen</span>
           {% else %}<span class="etikett" title="Die Notenerkennung erstellt die MusicXML-Datei im Hintergrund">MusicXML folgt</span>{% endif %}
           <form method="post" action="{{ url_for('stimme_loeschen', sid=s.id) }}" class="inline" onsubmit="return confirm('Stimme löschen?')">
