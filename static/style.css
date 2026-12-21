@@ -1,29 +1,42 @@
+/* Stil angelehnt an tmk-weissenbach-enns.at: Grün + Petrol auf warmem Hellgrau,
+   Überschriften in "Amatic SC", Fließtext in "Roboto" */
 :root {
-  --blau: #1f3a5f; --blau-hell: #2d5285; --gold: #c9a227; --grund: #f5f3ee; --karte: #fff;
-  --text: #22252a; --grau: #6b7280; --linie: #e3e0d8; --rot: #b42318; --gruen: #1e7b4a; --gelb: #a86b00;
-  --r: 10px;
+  --wiese: #68a94a; --wiese-dunkel: #578f3d;          /* Grün: Kopfleiste, Akzente */
+  --blau: #42818f; --blau-hell: #356b77;               /* Petrol: Überschriften, Knöpfe, Links */
+  --gold: #68a94a;                                     /* Akzentfarbe (Fokus, Nummern) */
+  --grund: #e0dfd8; --karte: #fff;
+  --text: #444; --grau: #6b6b66; --linie: #d3d1c8; --rot: #b42318; --gruen: #3f7a26; --gelb: #9a6200;
+  --r: 4px;
+  --titel: "Amatic SC", "Segoe Print", cursive;
 }
 * { box-sizing: border-box; }
-body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--grund); color: var(--text); }
-a { color: var(--blau-hell); }
-h1 { font-size: 1.6rem; margin: .2rem 0 1rem; color: var(--blau); }
-h1 small, h2 small, h3 small { font-size: .8rem; font-weight: 400; color: var(--grau); margin-left: .4rem; }
-h2 { font-size: 1.2rem; color: var(--blau); margin: 1.2rem 0 .6rem; }
-h3 { font-size: 1rem; margin: .2rem 0 .6rem; }
+html, body { min-height: 100%; }
+body { margin: 0; font: 16px/1.55 Roboto, "Segoe UI", system-ui, sans-serif; background: var(--grund); color: var(--text);
+       display: flex; flex-direction: column; min-height: 100vh; }
+a { color: var(--wiese-dunkel); }
+h1, h2 { font-family: var(--titel); font-weight: 700; letter-spacing: .02em; line-height: 1.1; }
+h1 { font-size: 3.2rem; margin: .2rem 0 1rem; color: var(--blau); }
+h2 { font-size: 2.3rem; color: var(--wiese); margin: 1.2rem 0 .6rem; }
+.karte h2 { font-size: 2rem; margin-top: .2rem; }
+h1 small, h2 small, h3 small { font-family: Roboto, sans-serif; font-size: .9rem; font-weight: 400; letter-spacing: 0; color: var(--grau); margin-left: .5rem; }
+h3 { font-size: 1.05rem; margin: .2rem 0 .6rem; color: var(--blau); }
 small { color: var(--grau); }
 
-.kopf { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; background: var(--blau); color: #fff; padding: .6rem 1.5rem; }
-.kopf a { color: #e7ecf4; text-decoration: none; }
-.marke { font-weight: 700; font-size: 1.15rem; color: var(--gold) !important; }
-.kopf nav { display: flex; gap: .3rem; flex-wrap: wrap; flex: 1; }
-.kopf nav a { padding: .35rem .7rem; border-radius: 6px; }
-.kopf nav a:hover, .kopf nav a.aktiv { background: rgba(255,255,255,.12); color: #fff; }
+.kopf { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; background: var(--wiese); color: #fff; padding: .7rem 1.5rem; }
+.kopf a { color: #fff; text-decoration: none; }
+.marke { font-family: var(--titel); font-weight: 700; font-size: 2.1rem; line-height: 1; color: #fff !important; }
+.kopf nav { display: flex; gap: .2rem; flex-wrap: wrap; flex: 1; }
+.kopf nav a { padding: .35rem .8rem; border-radius: 3px; }
+.kopf nav a:hover, .kopf nav a.aktiv { background: rgba(255,255,255,.2); }
 .ich { display: flex; gap: .9rem; align-items: center; font-size: .9rem; }
-.ich small { color: #b8c4d6; }
-.ich .link { color: #e7ecf4; }
-.zahl { background: var(--gold); color: var(--blau); border-radius: 999px; padding: 0 .45rem; font-size: .75rem; font-weight: 700; }
+.ich small { color: #e6f2df; }
+.ich .link { color: #fff; }
+.zahl { background: #fff; color: var(--wiese-dunkel); border-radius: 999px; padding: 0 .45rem; font-size: .75rem; font-weight: 700; }
+.band { height: 10px; background: linear-gradient(90deg, var(--wiese), var(--blau)); }
 
-main { max-width: 1250px; margin: 0 auto; padding: 1.5rem; }
+main { max-width: 1250px; width: 100%; margin: 0 auto; padding: 1.8rem 1.5rem; flex: 1; }
+.fuss { background: var(--blau); color: #fff; text-align: center; padding: 1.2rem; font-size: .9rem; }
+.fuss .marke { font-size: 1.6rem; display: block; margin-bottom: .2rem; }
 .karte { background: var(--karte); border: 1px solid var(--linie); border-radius: var(--r); padding: 1.1rem 1.3rem; margin-bottom: 1rem; }
 .karte.schmal { max-width: 420px; margin: 3rem auto; }
 .leer { color: var(--grau); text-align: center; padding: 2rem; }
@@ -81,7 +94,7 @@ table.pruef input:not([type=checkbox]) { width: 100%; min-width: 130px; }
 td.datei { max-width: 220px; font-size: .85rem; word-break: break-word; }
 .stimmen { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .2rem; }
 
-.etikett { display: inline-block; font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; background: #eef1f6; color: var(--blau); text-decoration: none; white-space: nowrap; }
+.etikett { display: inline-block; font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; background: #e2eef0; color: var(--blau-hell); text-decoration: none; white-space: nowrap; }
 .etikett.gruen { background: #e3f4ea; color: var(--gruen); }
 .etikett.gelb { background: #fff3d6; color: var(--gelb); }
 .etikett.rot { background: #fde4e1; color: var(--rot); }
