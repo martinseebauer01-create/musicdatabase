@@ -2,7 +2,9 @@
 {% block titel %}Meine Noten{% endblock %}
 {% block inhalt %}
 <h1>Meine Noten</h1>
-<p class="hinweis">Deine Stimme(n): <b>{{ meine_stimmen|join(', ') if meine_stimmen else 'noch keine zugeordnet – bitte beim Archivar melden' }}</b></p>
+<p class="hinweis">Deine Instrumente: <b>{{ instrumente|join(', ') if instrumente else 'noch keine zugeordnet – bitte beim Archivar melden' }}</b>.
+  Gibt es in einem Stück mehrere passende Stimmen (z.B. 1., 2., 3. Posaune), wähle deine aus –
+  beim nächsten Mal wird dieselbe Stimme angezeigt.</p>
 {% if not mappen %}
   <div class="karte leer">Für dich ist noch keine Mappe freigegeben.</div>
 {% endif %}
@@ -13,15 +15,25 @@
     <a class="knopf" href="{{ url_for('mappe_zip', mid=m.id) }}">Alle als ZIP</a>
   </div>
   <ol class="mappenliste">
-  {% for st, teile in stuecke %}
-    <li>
+  {% for st, kandidaten, gewaehlt in stuecke %}
+    <li id="st{{ st.id }}">
       <div><b>{{ st.titel }}</b> <small>{{ st.komponist }}{% if st.arrangeur %} · arr. {{ st.arrangeur }}{% endif %}</small></div>
       <div class="aktionen">
-        {% for s in teile %}
-          <a class="knopf primaer" href="{{ url_for('stimme_pdf', sid=s.id) }}" target="_blank">{{ s.stimme }} öffnen</a>
-        {% else %}
+        {% if not kandidaten %}
           <span class="hinweis">keine Stimme für dich vorhanden</span>
-        {% endfor %}
+        {% else %}
+          {% if kandidaten|length > 1 %}
+          <form method="post" action="{{ url_for('stimme_waehlen') }}" class="inline stimmwahl">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <input type="hidden" name="stueck_id" value="{{ st.id }}">
+            <select name="stimme_id" onchange="this.form.submit()" aria-label="Stimme wählen">
+              {% for k in kandidaten %}<option value="{{ k.id }}" {{ 'selected' if k.id == gewaehlt.id }}>{{ k.stimme }}</option>{% endfor %}
+            </select>
+            <noscript><button>Wählen</button></noscript>
+          </form>
+          {% endif %}
+          <a class="knopf primaer" href="{{ url_for('stimme_pdf', sid=gewaehlt.id) }}" target="_blank">{{ gewaehlt.stimme }} öffnen</a>
+        {% endif %}
       </div>
     </li>
   {% endfor %}

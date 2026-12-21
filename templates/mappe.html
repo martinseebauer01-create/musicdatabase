@@ -61,8 +61,8 @@
           <label class="haken">
             <input type="checkbox" class="fg" name="benutzer" value="{{ x.b.id }}" {{ 'checked' if x.b.id in freigegeben }}>
             <span><b>{{ x.b.name or x.b.benutzername }}</b>
-              <small>{{ x.stimmen|join(', ') if x.stimmen else 'keine Stimme zugeordnet!' }}</small>
-              {% if x.stimmen and x.fehlend %}<small class="warnung">fehlt in: {{ x.fehlend|join(', ') }}</small>{% endif %}
+              <small>{{ x.instrumente|join(', ') if x.instrumente else 'kein Instrument zugeordnet!' }}</small>
+              {% if x.instrumente and x.fehlend %}<small class="warnung">fehlt in: {{ x.fehlend|join(', ') }}</small>{% endif %}
             </span>
           </label>
         {% endfor %}

@@ -147,3 +147,9 @@ table.teile input[type=number] { width: 3.8rem; }
 .benutzer-tabelle td.aktionen { display: flex; gap: .4rem; align-items: center; }
 .benutzer-tabelle td.aktionen > * { margin-right: 0; }
 .benutzer-tabelle th:nth-child(4), .benutzer-tabelle td:nth-child(4) { width: 3.5rem; text-align: center; }
+
+/* Musikanten / Stimmenwahl */
+.tags { display: flex; flex-wrap: wrap; gap: .3rem; }
+.selten { opacity: .55; }
+.stimmwahl select { max-width: 15rem; }
+summary { cursor: pointer; color: var(--blau-hell); margin: .3rem 0 .6rem; }

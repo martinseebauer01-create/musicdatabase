@@ -32,16 +32,23 @@
   </div>
 </div>
 
-<h2>Stimmen ({{ stimmen|length }})</h2>
+<div class="zeile">
+  <h2>Stimmen ({{ stimmen|length }})</h2>
+  {% if stimmen %}<div class="knoepfe">
+    <a class="knopf" href="{{ url_for('stueck_gesamt_pdf', stid=st.id) }}" target="_blank">Alle Stimmen als eine PDF</a>
+    <a class="knopf" href="{{ url_for('stueck_gesamt_pdf', stid=st.id, download=1) }}">herunterladen</a>
+  </div>{% endif %}
+</div>
 {% if stimmen %}
 <div class="stimmen-ansicht">
   <div>
-    <p class="hinweis">Stimme anklicken, um sie rechts anzusehen.</p>
+    <p class="hinweis">Sortiert nach Partiturordnung (Flöte, Klarinette, Saxophon, Flügelhorn, Trompete, Horn, … und 1., 2., 3.).
+      Stimme anklicken, um sie rechts anzusehen.</p>
     <ul class="stimmenwahl">
     {% for s in stimmen %}
       <li>
         <button type="button" class="stimme-knopf {{ 'aktiv' if loop.first }}" data-pdf="{{ url_for('stimme_pdf', sid=s.id) }}" onclick="stimmeZeigen(this)">
-          <b>{{ s.stimme or '? (Stimme fehlt)' }}</b>
+          <b>{{ s.stimme or '? (Stimme fehlt)' }}{% if s.stimme and schluessel(s.stimme) in doppelt %} <span class="etikett rot">doppelt</span>{% endif %}</b>
           <small>{% if s.seiten %}S. {{ s.seiten }} · {% endif %}{% if s.geprueft %}geprüft{% else %}<span class="warnung-inline">ungeprüft</span>{% endif %}</small>
         </button>
         <span class="aktionen">

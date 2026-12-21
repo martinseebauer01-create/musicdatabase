@@ -10,7 +10,7 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 |---|---|
 | **Administrator** | Benutzer anlegen, Rollen vergeben, Passwörter zurücksetzen – plus alles, was der Archivar darf |
 | **Archivar** | PDFs einlesen, erkannte Daten prüfen und bearbeiten, Noten herunterladen/exportieren, Mappen zusammenstellen und für Musikanten freigeben, Musikanten ihre Stimmen zuordnen |
-| **Musikant** | sieht nur die für ihn freigegebenen Mappen und darin nur seine Stimme(n); Ansehen und Download (auch als ZIP) |
+| **Musikant** | hat ein oder mehrere Instrumente (z. B. Posaune); sieht in freigegebenen Mappen nur Stimmen dieser Instrumente, wählt seine (1./2./3. Posaune …) – die Wahl bleibt je Stück gespeichert |
 
 ## Ablauf
 
@@ -20,7 +20,7 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
    **Ganze Stimmensätze** (eine PDF mit allen Stimmen eines Stücks) werden automatisch an den
    Stimmenanfängen aufgetrennt; alle Stimmen bekommen Titel, Komponist und Arrangeur des Stücks.
    Über **Aufteilen** lassen sich die Seitenbereiche korrigieren oder gescannte Sammel-PDFs von Hand aufteilen.
-3. **Musikanten** – jedem Musikanten seine Stimme(n) zuordnen (z. B. „1. Trompete“).
+3. **Musikanten** – jedem Musikanten seine Instrumente geben (z. B. „Posaune“).
 4. **Mappen** – Stücke, die die Kapelle gerade spielt, in eine Mappe legen, sortieren und für Musikanten freigeben.
 
 ## Header-Erkennung
@@ -33,8 +33,16 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 - Fehlendes wird aus dem Dateinamen ergänzt, z. B. `Böhmischer Traum - 1. Flügelhorn.pdf`
 
 Funktioniert mit PDFs aus Notensatzprogrammen (MuseScore, Sibelius, Finale, Dorico, Capella …).
-**Gescannte Noten** (reines Bild) enthalten keinen Text – dafür wäre eine Texterkennung (OCR, z. B. Tesseract) nötig;
-bis dahin werden die Angaben beim Prüfen von Hand eingetragen.
+
+**Gescannte Noten** (reines Bild) werden per Texterkennung gelesen (`ocr.py`, nur der Kopfbereich jeder Seite).
+Dafür muss das Programm **Tesseract** installiert sein (Windows: `winget install UB-Mannheim.TesseractOCR`,
+Linux: `apt install tesseract-ocr tesseract-ocr-deu`). Fehlt es, läuft die App trotzdem; die Angaben werden dann
+beim Prüfen von Hand eingetragen bzw. über **Aufteilen** zugeordnet.
+
+**Reihenfolge:** Stimmen werden überall in fester Partiturordnung angezeigt (Direktion, Piccolo, Flöte, Oboe, Fagott,
+Klarinetten, Saxophone, Flügelhorn, Trompete, Horn, Tenorhorn, Bariton, Posaune, Tuba/Bass, Schlagwerk …, darin 1., 2., 3.).
+Die Liste steht in `FAMILIEN` in `pdf_header.py`. „Alle Stimmen als eine PDF“ auf der Stück-Seite liefert alle Stimmen
+in dieser Reihenfolge in einer Datei.
 
 Test eines einzelnen PDFs: `python pdf_header.py datei.pdf`
 

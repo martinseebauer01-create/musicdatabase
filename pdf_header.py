@@ -24,7 +24,7 @@ _INSTRUMENTE = [
     r"(?:Es|B|Bass|Alt)[- ]?Klarinette", r"Klarinette", r"Clarinet(?:te)?", r"Piccolo",
     r"(?:Quer)?fl[öo]te", r"Flute", r"Oboe", r"Englischhorn", r"Fagott", r"Bassoon",
     r"(?:Sopran|Alt|Tenor|Bariton|Baritone|Alto)[- ]?Sax(?:ophon(?:e)?)?", r"Saxophon(?:e)?",
-    r"Fl[üu]gelhorn", r"Fluegelhorn", r"Trompete", r"Trumpet", r"Kornett", r"Cornet",
+    r"Fl(?:ü|ue|u|ii|i)gelhorn", r"Trompete", r"Trumpet", r"Kornett", r"Cornet",
     r"Tenorhorn", r"Bariton(?:e)?", r"Euphonium", r"Waldhorn", r"Horn", r"H[öo]rner",
     r"Bassposaune", r"Posaune", r"(?:Bass )?Trombone", r"Tuba", r"Tuben",
     r"Kontrabass", r"E-Bass", r"Bass",
@@ -48,8 +48,10 @@ _TON = r"(?:\s*\(?\s*(?:in\s+)?(?P<{n}>Bb|B♭|Eb|E♭|Ab|Es|As|B|F|C|D|G)\s*\)?
 _POST = r"(?:\s*(?P<post>[1-4](?:\s*[+/&]\s*[1-4])?|I{1,3}|IV)(?![\wäöü.]))?"
 _INSTR = r"(?P<instr>(?i:" + "|".join(_INSTRUMENTE) + r"))(?![a-zäöüß])"
 
+_ZUSATZ = r"(?:\s*\((?P<zusatz>[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß .-]{1,24})\))?"   # z.B. "(Melodie)"
+
 STIMME_RE = re.compile(
-    r"(?<![A-Za-zÄÖÜäöüß])" + _PRE + _INSTR + _TON.format(n="ton1") + _POST + _TON.format(n="ton2")
+    r"(?<![A-Za-zÄÖÜäöüß])" + _PRE + _INSTR + _TON.format(n="ton1") + _POST + _TON.format(n="ton2") + _ZUSATZ
 )
 
 _ROEMISCH = {"I": "1", "II": "2", "III": "3", "IV": "4"}
@@ -73,12 +75,13 @@ def _ordnungszahl(roh):
 
 
 def _stimme_aus_match(m):
-    instr = m.group("instr").strip()
+    instr = re.sub(r"(?i)fl(?:ü|ue|u|ii|i)gelhorn", "Flügelhorn", m.group("instr").strip())
     instr = instr[0].upper() + instr[1:]
     ordz = _ordnungszahl(m.group("pre")) or _ordnungszahl(m.group("post"))
     ton = m.group("ton1") or m.group("ton2")
     ton = _TONART.get(ton, ton) if ton else ""
-    text = (ordz + " " if ordz else "") + instr + (" in " + ton if ton else "")
+    zusatz = m.group("zusatz")
+    text = (ordz + " " if ordz else "") + instr + (" in " + ton if ton else "") + (f" ({zusatz.strip()})" if zusatz else "")
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -102,10 +105,73 @@ def normalisiere_stimme(text):
 
 
 def stimme_schluessel(text):
-    """Vergleichsschlüssel: '1. Trompete in B' == '1. trompete' (Tonart wird ignoriert)."""
+    """Vergleichsschlüssel einer Stimme. Tonart und Zusatz gehören dazu:
+    '1. Posaune in C' und '1. Posaune in B' sind verschiedene Stimmen."""
     t = normalisiere_stimme(text).casefold().replace("ß", "ss")
-    t = re.sub(r"\s+in\s+\w+$", "", t)
     return re.sub(r"[\s.]+", " ", t).strip()
+
+
+# --------------------------------------------------------------------------- Instrumente & Reihenfolge
+
+# Instrumentenfamilien in fester Partiturordnung (Blasorchester). Die Reihenfolge der Liste
+# ist die Sortierreihenfolge der Stimmen; das Muster muss die ganze Instrumentenbezeichnung treffen.
+FAMILIEN = [
+    ("Direktion", r"direktion|partitur|dirigierstimme|score|conductor"),
+    ("Piccolo", r"piccolo"),
+    ("Flöte", r"(?:quer)?fl[öo]te|flute"),
+    ("Oboe", r"oboe|englischhorn"),
+    ("Fagott", r"fagott|bassoon"),
+    ("Es-Klarinette", r"es[- ]?klarinette"),
+    ("Klarinette", r"(?:b[- ]?|alt[- ]?)?klarinette|clarinet(?:te)?"),
+    ("Bassklarinette", r"bass[- ]?klarinette"),
+    ("Sopransaxophon", r"sopran[- ]?sax(?:ophon(?:e)?)?"),
+    ("Altsaxophon", r"alt(?:o)?[- ]?sax(?:ophon(?:e)?)?"),
+    ("Tenorsaxophon", r"tenor[- ]?sax(?:ophon(?:e)?)?"),
+    ("Baritonsaxophon", r"bariton(?:e)?[- ]?sax(?:ophon(?:e)?)?"),
+    ("Saxophon", r"saxophon(?:e)?"),
+    ("Flügelhorn", r"flügelhorn"),
+    ("Kornett", r"kornett|cornet"),
+    ("Trompete", r"trompete|trumpet"),
+    ("Horn", r"waldhorn|horn|h[öo]rner"),
+    ("Tenorhorn", r"tenorhorn"),
+    ("Bariton", r"bariton(?:e)?|euphonium"),
+    ("Posaune", r"posaune|trombone"),
+    ("Bassposaune", r"bass[- ]?posaune|bass trombone"),
+    ("Tuba", r"tuba|tuben|bass"),
+    ("Kontrabass", r"kontrabass|e-bass"),
+    ("Pauken", r"pauken?|timpani"),
+    ("Schlagwerk", r"schlagzeug|schlagwerk|kleine trommel|gro(?:ß|ss)e trommel|becken|percussion|drum ?set|drums"),
+    ("Mallets", r"glockenspiel|lyra|xylophon|vibraphon|mallets"),
+    ("Klavier", r"klavier|piano|keyboard"),
+    ("Gitarre", r"gitarre|guitar"),
+    ("Harfe", r"harfe"),
+    ("Gesang", r"gesang|vocals?"),
+    ("Violine", r"violine"),
+    ("Viola", r"viola"),
+    ("Cello", r"violoncello|cello"),
+]
+FAMILIEN_NAMEN = [n for n, _ in FAMILIEN]
+_FAMILIEN_RE = [(i, n, re.compile(muster, re.I)) for i, (n, muster) in enumerate(FAMILIEN)]
+
+
+def instrument_familie(stimme):
+    """'2. Posaune in C' -> 'Posaune', '1. Alt-Saxophon in Es' -> 'Altsaxophon', sonst ''."""
+    m = STIMME_RE.search(stimme or "")
+    if not m:
+        return ""
+    instr = re.sub(r"(?i)fl(?:ü|ue|u|ii|i)gelhorn", "flügelhorn", m.group("instr").strip())
+    for _, name, muster in _FAMILIEN_RE:
+        if muster.fullmatch(instr):
+            return name
+    return ""
+
+
+def stimmen_sortierschluessel(stimme):
+    """Sortierung: Partiturordnung der Instrumente, dann 1., 2., 3. …, dann Tonart/Zusatz."""
+    familie = instrument_familie(stimme)
+    rang = FAMILIEN_NAMEN.index(familie) if familie else len(FAMILIEN_NAMEN)
+    zahl = re.match(r"\s*(\d+)", stimme or "")
+    return (0 if stimme else 1, rang, int(zahl.group(1)) if zahl else 0, (stimme or "").casefold())
 
 
 def titel_schluessel(text):
@@ -295,9 +361,23 @@ def _aus_dateiname(dateiname):
     return info
 
 
-def _seite_lesen(seite):
+def _seite_lesen(seite, ocr_erlaubt=True):
+    """Zeilen einer Seite mit Position/Schriftgröße. Bei gescannten Seiten (kein Text)
+    wird – falls verfügbar – der Kopfbereich per Texterkennung gelesen.
+    Gibt (zeilen, breite, hoehe, unten, art) zurück; art = 'pdf', 'ocr' oder ''."""
     box = seite.mediabox
-    return _zeilen(_fragmente(seite)), float(box.width), float(box.height), float(box.bottom)
+    zeilen = _zeilen(_fragmente(seite))
+    if zeilen:
+        return zeilen, float(box.width), float(box.height), float(box.bottom), "pdf"
+    if ocr_erlaubt:
+        try:
+            import ocr
+            erg = ocr.ocr_zeilen(seite)
+        except Exception:
+            erg = None
+        if erg and erg[0]:
+            return (*erg, "ocr")
+    return [], float(box.width), float(box.height), float(box.bottom), ""
 
 
 def _header_info(zeilen, breite, hoehe, unten):
@@ -343,10 +423,10 @@ def analysiere_pdf(pfad, dateiname=""):
         reader = PdfReader(pfad)
         info["seiten"] = len(reader.pages)
         seite = reader.pages[0]
-        zeilen, breite, hoehe, unten = _seite_lesen(seite)
+        zeilen, breite, hoehe, unten, art = _seite_lesen(seite)
         if zeilen:
             info.update(_header_info(zeilen, breite, hoehe, unten))
-            info["quelle"] = "pdf"
+            info["quelle"] = art
         else:
             text = _saeubern(seite.extract_text() or "")
             if text:
@@ -377,17 +457,17 @@ def analysiere_sammel_pdf(pfad, dateiname=""):
         reader = PdfReader(pfad)
         if len(reader.pages) > 1:
             for nr, seite in enumerate(reader.pages, 1):
-                zeilen, breite, hoehe, unten = _seite_lesen(seite)
+                zeilen, breite, hoehe, unten, art = _seite_lesen(seite)
                 s = _stimmen_beginn(zeilen, hoehe, unten) if zeilen else ""
                 if s and (not teile or stimme_schluessel(s) != stimme_schluessel(teile[-1]["stimme"])):
                     teile.append({"stimme": s, "von": nr, "bis": nr})
                     # fehlende Kopfdaten (z.B. bei Deckblatt) vom Stimmenanfang ergänzen
-                    if not (info["komponist"] and info["arrangeur"] and info["quelle"] == "pdf"):
+                    if not (info["komponist"] and info["arrangeur"] and info["quelle"] in ("pdf", "ocr")):
                         h = _header_info(zeilen, breite, hoehe, unten)
                         for feld in ("komponist", "arrangeur"):
                             info[feld] = info[feld] or h[feld]
-                        if info["quelle"] != "pdf" and h["titel"]:
-                            info["titel"], info["quelle"] = h["titel"], "pdf"
+                        if info["quelle"] not in ("pdf", "ocr") and h["titel"]:
+                            info["titel"], info["quelle"] = h["titel"], art
                 elif teile:
                     teile[-1]["bis"] = nr
                 else:

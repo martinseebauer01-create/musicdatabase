@@ -1,24 +1,28 @@
 {% extends "base.html" %}
 {% block titel %}Musikanten{% endblock %}
 {% block inhalt %}
-<h1>Musikanten & ihre Stimmen</h1>
-<p class="hinweis">Ein Musikant sieht in freigegebenen Mappen genau die Stimmen, die hier für ihn angehakt sind.
-  Die Tonart wird beim Vergleich ignoriert („1. Trompete“ passt auch zu „1. Trompete in B“).
+<h1>Musikanten & ihre Instrumente</h1>
+<p class="hinweis">Gib jedem Musikanten ein oder mehrere Instrumente (z.B. <b>Posaune</b>).
+  In freigegebenen Mappen sieht er dann alle Stimmen dieser Instrumente (1., 2., 3. Posaune, in C oder B …),
+  wählt seine aus, und die Wahl bleibt für das Stück gespeichert. Andere Instrumente sieht er nicht.
   {% if current_user.ist_admin %}Neue Musikanten legst du unter <a href="{{ url_for('benutzer') }}">Benutzer</a> an.{% endif %}</p>
 {% if not liste %}<div class="karte leer">Noch keine Musikanten angelegt.</div>{% endif %}
 {% for x in liste %}
 <form method="post" class="karte" id="m{{ x.b.id }}">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="benutzer_id" value="{{ x.b.id }}">
-  <h3>{{ x.b.name or x.b.benutzername }} <small>{{ x.b.benutzername }}{% if not x.b.aktiv %} · deaktiviert{% endif %}</small></h3>
-  <div class="raster">
-    {% for s in bekannte %}
-      <label class="haken"><input type="checkbox" name="stimmen" value="{{ s }}" {{ 'checked' if s in x.stimmen }}> {{ s }}</label>
-    {% endfor %}
+  <div class="zeile">
+    <h3>{{ x.b.name or x.b.benutzername }} <small>{{ x.b.benutzername }}{% if not x.b.aktiv %} · deaktiviert{% endif %}</small></h3>
+    <div class="tags">{% for t in familien if t in x.instrumente %}<span class="etikett">{{ t }}</span>{% else %}<span class="warnung-inline">kein Instrument</span>{% endfor %}</div>
   </div>
-  <div class="zeile-form">
-    <input name="weitere" placeholder="Weitere Stimme(n), kommagetrennt – z.B. 2. Flügelhorn">
+  <details {{ 'open' if not x.instrumente }}>
+    <summary>Instrumente ändern</summary>
+    <div class="raster">
+      {% for f in familien %}
+        <label class="haken {{ 'selten' if f not in vorhanden and f not in x.instrumente }}"><input type="checkbox" name="instrumente" value="{{ f }}" {{ 'checked' if f in x.instrumente }}> {{ f }}</label>
+      {% endfor %}
+    </div>
     <button class="primaer">Speichern</button>
-  </div>
+  </details>
 </form>
 {% endfor %}
 {% endblock %}

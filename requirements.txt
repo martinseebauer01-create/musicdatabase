@@ -1,3 +1,6 @@
 flask>=3.0
 flask-login>=0.6
 pypdf>=4.0
+# Texterkennung für gescannte Noten (optional; benötigt zusätzlich das Programm Tesseract)
+pytesseract>=0.3
+pillow>=10
