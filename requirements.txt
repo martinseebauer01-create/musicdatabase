@@ -4,3 +4,4 @@ pypdf>=4.0
 # Texterkennung für gescannte Noten (optional; benötigt zusätzlich das Programm Tesseract)
 pytesseract>=0.3
 pillow>=10
+waitress>=3.0

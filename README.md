@@ -50,12 +50,12 @@ IMAP ab und liest angehängte PDFs ein. Die Scans landen unter „Prüfen“, mi
 1. Als Administrator unter **Noten einlesen → E-Mail-Import einrichten** IMAP-Server, Adresse, Passwort und die
    **freigegebenen Absender** eintragen (die Adresse, mit der der Drucker sendet; `@domain.at` erlaubt eine ganze Domain).
    Mails von anderen Absendern werden ignoriert und nur im Protokoll vermerkt.
-2. Abrufen per Knopf „Jetzt E-Mails abrufen“, oder automatisch per Zeitplan:
-   `python3.12 /home/<benutzer>/musicdatabase/mail_import.py` (PythonAnywhere: Reiter *Tasks*; Windows: Aufgabenplanung).
+2. Abrufen per Knopf „Jetzt E-Mails abrufen“, oder automatisch: Läuft das Archiv mit `server.py`/`start.bat`, holt es
+   die Mails selbst alle paar Minuten ab (einstellbar). Sonst per Zeitplan `python mail_import.py` starten.
 
 Die Mails bleiben im Postfach. Welche schon eingelesen sind, merkt sich die App, auch wenn sie im Mailprogramm gelesen wurden.
 Das Postfach-Passwort steht in der Datenbank, deshalb ein eigenes Postfach bzw. ein **App-Passwort** verwenden (Gmail: zwingend).
-**Hinweis PythonAnywhere:** Kostenlose Konten dürfen keine IMAP-Verbindungen aufbauen; dafür ist ein bezahltes Konto nötig.
+**Hinweis PythonAnywhere:** Kostenlose Konten dürfen keine IMAP-Verbindungen aufbauen – dort funktioniert der Import nur mit bezahltem Konto. Auf einem eigenen PC gibt es diese Einschränkung nicht.
 
 ## Header-Erkennung
 
@@ -82,17 +82,29 @@ Test eines einzelnen PDFs: `python pdf_header.py datei.pdf`
 
 ## Starten (Windows)
 
-Voraussetzung: Python 3.10 oder neuer.
+Voraussetzung: Python 3.10 oder neuer (beim Installieren „Add python.exe to PATH“ anhaken).
+Für gescannte Noten zusätzlich [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) mit Sprachpaket Deutsch.
 
-```powershell
-pip install -r requirements.txt
-python app.py
-```
+- **`start.bat`** doppelklicken: startet den Server (Fenster offen lassen) und öffnet <http://localhost:5000>.
+  Beim ersten Aufruf wird der Administrator angelegt.
+- **`autostart_einrichten.bat`**: Das Notenarchiv startet ab dann bei jeder Anmeldung am PC unsichtbar im Hintergrund.
+  `autostart_entfernen.bat` macht das rückgängig. Protokoll: `daten/server.log`.
 
-oder einfach `start.bat` doppelklicken. Dann <http://localhost:5000> öffnen. Beim ersten Aufruf wird der Administrator angelegt.
+`server.py` verwendet den Webserver *waitress* und ruft das Scan-Postfach automatisch ab (Intervall unter „E-Mail-Import“).
 
-Damit andere Geräte im Netzwerk (z. B. Handys der Musikanten) zugreifen können: `HOST=0.0.0.0` setzen.
-Für den Betrieb im Internet einen richtigen Webserver (z. B. `waitress` oder `gunicorn`) hinter HTTPS verwenden.
+### Eigener PC als Server
+
+- **Netzwerk:** Tablets und Handys im selben WLAN öffnen `http://<PC-Name>:5000` (die Adressen stehen beim Start im
+  Fenster/Protokoll). Beim ersten Start fragt die Windows-Firewall: Zugriff für **private Netzwerke** erlauben.
+  Im Router dem PC am besten eine feste IP-Adresse geben.
+- **Energie:** In den Windows-Energieeinstellungen den Standby ausschalten, sonst ist das Archiv nicht erreichbar.
+- **Von unterwegs / im Konzertsaal:** Den PC nicht direkt per Portfreigabe ins Internet stellen. Besser ist ein Tunnel mit
+  HTTPS, z. B. *Tailscale* (nur eigene Geräte) oder *Cloudflare Tunnel* (öffentliche Adresse). Mit HTTPS funktioniert
+  auch „Bildschirm bleibt an“ beim Auftritt, das Browser nur über HTTPS erlauben.
+- **Umzug von PythonAnywhere:** Dort in der Bash-Konsole `cd ~/musicdatabase && zip -r daten.zip daten`, die Datei im
+  Reiter *Files* herunterladen und auf dem PC als Ordner `daten/` neben `app.py` entpacken (bei gestopptem Server).
+  Benutzer, Passwörter, Noten und Mappen sind dann übernommen.
+- **Sicherung:** Den Ordner `daten/` regelmäßig auf eine externe Platte oder in eine Cloud kopieren.
 
 ## Daten
 

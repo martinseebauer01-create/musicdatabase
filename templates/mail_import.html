@@ -24,6 +24,12 @@
     <input name="mail_absender" value="{{ e.mail_absender }}" placeholder="drucker@kapelle.at, @kapelle.at" required>
     <small>Die Adresse, mit der der Drucker sendet (steht als Absender in seinen Mails). Mehrere mit Komma trennen;
       „@domain.at“ erlaubt alle Adressen dieser Domain. Mails von anderen werden ignoriert.</small></label>
+  <label>Automatisch abrufen alle
+    <select name="mail_intervall">
+      {% for m, t in ((2, "2 Minuten"), (5, "5 Minuten"), (10, "10 Minuten"), (30, "30 Minuten"), (60, "Stunde"), (0, "nie – nur per Knopf")) %}
+      <option value="{{ m }}" {{ 'selected' if intervall == m }}>{{ t }}</option>{% endfor %}
+    </select>
+    <small>Gilt, wenn das Notenarchiv mit <code>server.py</code> bzw. <code>start.bat</code> auf eurem PC läuft.</small></label>
   <button class="primaer">Speichern</button>
 </form>
 
@@ -37,8 +43,9 @@
         <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="zurueck" value="{{ url_for('mail_einstellungen') }}">
         <button class="primaer">Jetzt abrufen (testet auch die Verbindung)</button>
       </form>
-      <p class="hinweis">Automatisch: auf PythonAnywhere unter <b>Tasks</b> einen Scheduled Task anlegen mit<br>
-        <code>python3.12 {{ basis }}/mail_import.py</code></p>
+      <p class="hinweis">{% if intervall %}Automatisch alle <b>{{ intervall }} Minuten</b>, solange der Server läuft.
+        {% else %}Automatischer Abruf ist aus.{% endif %}
+        Anderer Rechner/Zeitplan: <code>python {{ basis }}/mail_import.py</code></p>
     {% else %}
       <p class="hinweis">Erst das Postfach links eintragen und speichern.</p>
     {% endif %}

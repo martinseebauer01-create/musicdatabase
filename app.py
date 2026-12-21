@@ -13,6 +13,7 @@ import re
 import secrets
 import sqlite3
 import uuid
+import threading
 import zipfile
 from datetime import datetime
 from functools import wraps
@@ -719,7 +720,17 @@ def pdf_aufnehmen(inhalt, dateiname, herkunft=""):
 # --------------------------------------------------------------------------- E-Mail-Import
 
 MAIL_FELDER = ("mail_host", "mail_port", "mail_benutzer", "mail_passwort", "mail_ordner", "mail_absender",
-               "mail_uid", "mail_uidvalidity", "mail_zuletzt")
+               "mail_uid", "mail_uidvalidity", "mail_zuletzt", "mail_intervall")
+MAIL_SPERRE = threading.Lock()      # nie zwei Abrufe gleichzeitig (Knopf + Hintergrund)
+
+
+def mail_intervall(e=None):
+    """Minuten zwischen automatischen Abrufen (nur mit server.py); 0 = aus."""
+    wert = (e or einstellungen())["mail_intervall"]
+    try:
+        return max(0, int(wert)) if wert != "" else 10
+    except ValueError:
+        return 10
 
 
 def einstellungen():
@@ -739,6 +750,15 @@ def mail_eingerichtet(e=None):
 
 def mail_abrufen(imap_klasse=None):
     """Neue Scans aus dem Postfach holen. Gibt [(ok, text)] zurück und protokolliert alles."""
+    if not MAIL_SPERRE.acquire(blocking=False):
+        return [(False, "Das Postfach wird gerade schon abgerufen – bitte kurz warten.")]
+    try:
+        return _mail_abrufen(imap_klasse)
+    finally:
+        MAIL_SPERRE.release()
+
+
+def _mail_abrufen(imap_klasse):
     e = einstellungen()
     if not mail_eingerichtet(e):
         return [(False, "E-Mail-Import ist noch nicht eingerichtet.")]
@@ -782,7 +802,7 @@ def mail_einstellungen():
     if request.method == "POST":
         if request.form.get("aktion") == "speichern":
             werte = {k: request.form.get(k, "").strip() for k in
-                     ("mail_host", "mail_port", "mail_benutzer", "mail_ordner", "mail_absender")}
+                     ("mail_host", "mail_port", "mail_benutzer", "mail_ordner", "mail_absender", "mail_intervall")}
             if request.form.get("mail_passwort"):
                 werte["mail_passwort"] = request.form["mail_passwort"]
             alt = einstellungen()
@@ -798,7 +818,7 @@ def mail_einstellungen():
             flash("Passwort gelöscht – der Import ist damit ausgeschaltet.", "ok")
         return redirect(url_for("mail_einstellungen"))
     e = einstellungen()
-    return render_template("mail_import.html", e=e, eingerichtet=mail_eingerichtet(e), basis=BASIS.replace("\\", "/"),
+    return render_template("mail_import.html", e=e, eingerichtet=mail_eingerichtet(e), basis=BASIS.replace("\\", "/"), intervall=mail_intervall(e),
                            protokoll=alle("SELECT * FROM mail_protokoll ORDER BY id DESC LIMIT 30"))
 
 
