@@ -225,12 +225,13 @@ body.hat-vollbild { overflow: hidden; }
 .notenansicht.vollbild { position: fixed; inset: 0; z-index: 1000; background: #fff; margin: 0; }
 .vollbild .ohne-vollbild { display: none !important; }
 .vollbild .nur-vollbild { display: inline-flex !important; }
+/* Vollbild: jede Seite ein Blatt in voller Bildschirmbreite; mehrere Blätter nebeneinander zum Wischen */
 .vollbild .noten-seiten { display: flex; height: 100vh; height: 100dvh; overflow-x: auto; overflow-y: hidden;
-  scroll-snap-type: x mandatory; background: #fff; -webkit-overflow-scrolling: touch; }
-.vollbild .noten-seite { flex: none; width: auto; height: 100%; margin: 0; box-shadow: none; scroll-snap-align: start;
-  border-right: 1px solid #ddd; }
-.vollbild .noten-seite:first-child { margin-left: auto; }
-.vollbild .noten-seite:last-child { margin-right: auto; border-right: 0; }
+  scroll-snap-type: x mandatory; overscroll-behavior: contain; background: #fff; -webkit-overflow-scrolling: touch; }
+.vollbild .noten-blatt { flex: 0 0 100%; width: 100%; height: 100%; overflow-y: auto; overflow-x: hidden;
+  scroll-snap-align: start; scroll-snap-stop: always; -webkit-overflow-scrolling: touch; }
+.vollbild .noten-seite { width: 100%; height: auto; margin: 0; box-shadow: none; }
+.vollbild.mehrseitig .noten-blatt + .noten-blatt { border-left: 1px solid #ddd; }
 .vollbild .noten-leiste { position: absolute; top: 0; left: 0; right: 0; z-index: 2; margin: 0; padding: .5rem .8rem;
   background: rgba(255,255,255,.95); box-shadow: 0 2px 8px rgba(0,0,0,.2); transform: translateY(-110%);
   transition: transform .2s; }
@@ -243,3 +244,9 @@ body.hat-vollbild { overflow: hidden; }
 .vollbild [data-leer] { margin: 4rem auto; max-width: 40rem; }
 .vollbild .noten-seiten { scrollbar-width: none; }
 .vollbild .noten-seiten::-webkit-scrollbar { display: none; }
+.blatt-anzeige { display: none; }
+.vollbild.mehrseitig .blatt-anzeige { display: block; position: absolute; bottom: .6rem; right: .8rem; z-index: 1;
+  padding: .15rem .6rem; border-radius: 1rem; background: rgba(0,0,0,.45); color: #fff; font-size: .9rem;
+  pointer-events: none; }
+.vollbild .noten-blatt { scrollbar-width: none; }
+.vollbild .noten-blatt::-webkit-scrollbar { display: none; }

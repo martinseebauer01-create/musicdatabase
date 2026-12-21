@@ -1,6 +1,8 @@
 // Notenansicht für Tablets: zeichnet PDFs mit PDF.js selbst (eingebettete PDFs zeigen viele
 // Tablet-Browser nicht an) und bietet einen Vollbildmodus, in dem man nur die Noten sieht.
-// Im Vollbild: rechts tippen / Pfeil rechts / Bild-ab = weiterblättern, links = zurück,
+// Im Vollbild füllt jede Seite die Bildschirmbreite; ist sie höher als der Bildschirm, scrollt man
+// nach unten. Mehrseitige Stücke: nach links/rechts wischen = nächste/vorige Seite.
+// Rechts tippen / Pfeil rechts / Bild-ab = weiter (erst nach unten, dann nächste Seite), links = zurück,
 // Mitte = Leiste ein-/ausblenden. Funktioniert auch mit Bluetooth-Blätterpedalen.
 
 const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
@@ -27,6 +29,11 @@ export class Notenansicht {
     el.querySelectorAll("[data-blaettern]").forEach(b =>
       b.addEventListener("click", e => { e.stopPropagation(); this.blaettern(+b.dataset.blaettern); }));
     this.seiten.addEventListener("click", e => this.tippen(e));
+    this.anzeige = document.createElement("div");
+    this.anzeige.className = "blatt-anzeige";
+    this.anzeige.setAttribute("aria-live", "polite");
+    el.append(this.anzeige);
+    this.seiten.addEventListener("scroll", () => this.anzeigeAktualisieren(), { passive: true });
     document.addEventListener("keydown", e => this.taste(e));
     const geaendert = () => {
       const an = document.fullscreenElement || document.webkitFullscreenElement;
@@ -67,9 +74,14 @@ export class Notenansicht {
         await seite.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
         if (lauf !== this.lauf) return;
         if (i === 1) this.seiten.replaceChildren();
-        this.seiten.append(c);
+        const blatt = document.createElement("div");      // eine Seite = ein "Blatt" zum Wischen
+        blatt.className = "noten-blatt";
+        blatt.append(c);
+        this.seiten.append(blatt);
       }
+      this.el.classList.toggle("mehrseitig", doc.numPages > 1);
       this.seiten.scrollTo(0, 0);
+      this.anzeigeAktualisieren();
     } catch (e) {
       if (lauf !== this.lauf) return;
       // Ohne PDF.js (z.B. offline): eingebettete PDF und Link als Ersatz
@@ -95,7 +107,7 @@ export class Notenansicht {
         if (d.requestFullscreen) { await d.requestFullscreen({ navigationUI: "hide" }); this.api = true; }
         else if (d.webkitRequestFullscreen) { d.webkitRequestFullscreen(); this.api = true; }
       } catch (e) { this.api = false; }   // z.B. iPhone: Vollbild nur innerhalb der Seite
-      this.seiten.scrollTo(0, 0);
+      this.zuBlatt(0);
       this.el.dispatchEvent(new CustomEvent("vollbild", { detail: true }));
     } else {
       this.el.classList.remove("vollbild", "zeige-leiste");
@@ -117,17 +129,38 @@ export class Notenansicht {
     this.leisteTimer = setTimeout(() => this.el.classList.remove("zeige-leiste"), ms);
   }
 
+  anzeigeAktualisieren() {
+    const n = this.seiten.querySelectorAll(".noten-blatt").length;
+    this.anzeige.textContent = n > 1 ? `${this.blattNr + 1} / ${n}` : "";
+  }
+
+  // Index des gerade sichtbaren Blatts (im Vollbild)
+  get blattNr() { return Math.round(this.seiten.scrollLeft / (this.seiten.clientWidth || 1)); }
+
+  zuBlatt(nr, oben = true) {
+    const blaetter = [...this.seiten.querySelectorAll(".noten-blatt")];
+    if (!blaetter.length) return;
+    nr = Math.max(0, Math.min(blaetter.length - 1, nr));
+    const b = blaetter[nr];
+    b.scrollTo({ top: oben ? 0 : b.scrollHeight });
+    this.seiten.scrollTo({ left: nr * this.seiten.clientWidth, behavior: "smooth" });
+  }
+
   blaettern(richtung) {
-    const s = this.seiten;
-    const seiten = [...s.querySelectorAll(".noten-seite")];
-    if (!seiten.length) return;
-    if (this.istVollbild) {
-      const x = s.scrollLeft;
-      const ziel = richtung > 0 ? seiten.find(p => p.offsetLeft > x + 5)
-                                : seiten.filter(p => p.offsetLeft < x - 5).pop();
-      s.scrollTo({ left: ziel ? ziel.offsetLeft : (richtung > 0 ? s.scrollWidth : 0), behavior: "smooth" });
-    } else {
+    const blaetter = [...this.seiten.querySelectorAll(".noten-blatt")];
+    if (!blaetter.length) return;
+    if (!this.istVollbild) {
       window.scrollBy({ top: richtung * window.innerHeight * 0.85, behavior: "smooth" });
+      return;
+    }
+    const nr = this.blattNr, b = blaetter[nr];
+    // Seite höher als der Bildschirm: zuerst innerhalb der Seite weiterscrollen
+    if (richtung > 0 && b.scrollTop + b.clientHeight < b.scrollHeight - 5) {
+      b.scrollBy({ top: b.clientHeight * 0.85, behavior: "smooth" });
+    } else if (richtung < 0 && b.scrollTop > 5) {
+      b.scrollBy({ top: -b.clientHeight * 0.85, behavior: "smooth" });
+    } else {
+      this.zuBlatt(nr + richtung, richtung > 0);
     }
   }
 
