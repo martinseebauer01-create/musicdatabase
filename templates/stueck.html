@@ -33,28 +33,40 @@
 </div>
 
 <h2>Stimmen ({{ stimmen|length }})</h2>
-<div class="tabelle-rahmen">
-<table>
-  <thead><tr><th>Stimme</th><th>Originaldatei</th><th>Status</th><th></th></tr></thead>
-  <tbody>
-  {% for s in stimmen %}
-    <tr>
-      <td><b>{{ s.stimme or '?' }}</b></td>
-      <td>{{ s.originalname }}</td>
-      <td>{% if s.geprueft %}<span class="etikett gruen">geprüft</span>{% else %}<span class="etikett gelb">ungeprüft</span>{% endif %}</td>
-      <td class="aktionen">
-        <a href="{{ url_for('stimme_pdf', sid=s.id) }}" target="_blank">Ansehen</a>
-        <a href="{{ url_for('stimme_pdf', sid=s.id, download=1) }}">Download</a>
-        <a href="{{ url_for('stimme_bearbeiten', sid=s.id) }}">Bearbeiten</a>
-        <form method="post" action="{{ url_for('stimme_loeschen', sid=s.id) }}" class="inline" onsubmit="return confirm('Stimme löschen?')">
-          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link gefahr">Löschen</button>
-        </form>
-      </td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+{% if stimmen %}
+<div class="stimmen-ansicht">
+  <div>
+    <p class="hinweis">Stimme anklicken, um sie rechts anzusehen.</p>
+    <ul class="stimmenwahl">
+    {% for s in stimmen %}
+      <li>
+        <button type="button" class="stimme-knopf {{ 'aktiv' if loop.first }}" data-pdf="{{ url_for('stimme_pdf', sid=s.id) }}" onclick="stimmeZeigen(this)">
+          <b>{{ s.stimme or '? (Stimme fehlt)' }}</b>
+          <small>{% if s.seiten %}S. {{ s.seiten }} · {% endif %}{% if s.geprueft %}geprüft{% else %}<span class="warnung-inline">ungeprüft</span>{% endif %}</small>
+        </button>
+        <span class="aktionen">
+          <a href="{{ url_for('stimme_bearbeiten', sid=s.id) }}">Bearbeiten</a>
+          <a href="{{ url_for('aufteilen', sid=s.id) }}" title="Seiten den Stimmen zuordnen">Aufteilen</a>
+          <a href="{{ url_for('stimme_pdf', sid=s.id, download=1) }}">Download</a>
+          <form method="post" action="{{ url_for('stimme_loeschen', sid=s.id) }}" class="inline" onsubmit="return confirm('Stimme löschen?')">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link gefahr">Löschen</button>
+          </form>
+        </span>
+      </li>
+    {% endfor %}
+    </ul>
+    <p class="hinweis">Enthält eine PDF mehrere Stimmen, die nicht automatisch erkannt wurden (z.B. bei Scans),
+      kannst du sie über <b>Aufteilen</b> seitenweise den Stimmen zuordnen.</p>
+  </div>
+  <iframe class="vorschau" id="stimme-vorschau" src="{{ url_for('stimme_pdf', sid=stimmen[0].id) }}" title="Stimme ansehen"></iframe>
 </div>
+<script>
+  function stimmeZeigen(btn) {
+    document.getElementById('stimme-vorschau').src = btn.dataset.pdf;
+    document.querySelectorAll('.stimme-knopf').forEach(b => b.classList.toggle('aktiv', b === btn));
+  }
+</script>
+{% endif %}
 <form method="post" action="{{ url_for('stueck_loeschen', stid=st.id) }}" onsubmit="return confirm('Das ganze Stück mit allen Stimmen löschen?')" class="unten">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="gefahr">Stück löschen</button>
 </form>

@@ -16,6 +16,7 @@
       <button class="primaer">Speichern</button>
       {% if offen_zu_pruefen > (0 if s.geprueft else 1) %}<button name="weiter" value="1">Speichern &amp; nächste prüfen</button>{% endif %}
       <a class="knopf" href="{{ url_for('stimme_pdf', sid=s.id, download=1) }}">PDF herunterladen</a>
+      <a class="knopf" href="{{ url_for('aufteilen', sid=s.id) }}">Seiten aufteilen</a>
     </div>
     <p class="hinweis">Datei: {{ s.originalname }}{% if not s.geprueft %} · <b>noch nicht geprüft</b>{% endif %}</p>
     {% if s.rohtext %}

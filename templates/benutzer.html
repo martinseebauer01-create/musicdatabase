@@ -18,8 +18,8 @@
 </form>
 
 <div class="tabelle-rahmen">
-<table>
-  <thead><tr><th>Benutzername</th><th>Name</th><th>Rolle</th><th>Aktiv</th><th>Neues Passwort</th><th></th></tr></thead>
+<table class="benutzer-tabelle">
+  <thead><tr><th>Benutzername</th><th>Name</th><th>Rolle</th><th>Aktiv</th><th>Neues Passwort</th><th>Aktionen</th></tr></thead>
   <tbody>
   {% for b in liste %}
     <tr>
@@ -34,11 +34,13 @@
           <button>Speichern</button>
         </form>
         {% if b.id != current_user.id %}
-        <form method="post" action="{{ url_for('benutzer_aendern', uid=b.id) }}" class="inline" onsubmit="return confirm('Benutzer {{ b.benutzername }} löschen?')">
+        <form method="post" action="{{ url_for('benutzer_aendern', uid=b.id) }}" class="inline"
+              data-frage="Benutzer „{{ b.benutzername }}“ endgültig löschen? Seine Freigaben und Stimmen-Zuordnungen werden ebenfalls entfernt."
+              onsubmit="return confirm(this.dataset.frage)">
           <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="loeschen">
-          <button class="link gefahr">Löschen</button>
+          <button class="gefahr">🗑 Löschen</button>
         </form>
-        {% endif %}
+        {% else %}<small>(du)</small>{% endif %}
       </td>
     </tr>
   {% endfor %}

@@ -21,7 +21,9 @@ from flask_login import (LoginManager, UserMixin, current_user, login_required,
                          login_user, logout_user)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from pdf_header import (analysiere_pdf, normalisiere_stimme, stimme_schluessel,
+from pypdf import PdfReader, PdfWriter
+
+from pdf_header import (analysiere_sammel_pdf, normalisiere_stimme, stimme_schluessel,
                         titel_schluessel)
 
 BASIS = os.path.dirname(os.path.abspath(__file__))
@@ -113,6 +115,13 @@ def _db_schliessen(_exc):
 def db_init():
     con = sqlite3.connect(DB_PFAD)
     con.executescript(SCHEMA)
+    # Erweiterungen älterer Datenbanken: Herkunft aus Sammel-PDFs
+    spalten = {r[1] for r in con.execute("PRAGMA table_info(stimmen)")}
+    if "quelldatei" not in spalten:
+        con.execute("ALTER TABLE stimmen ADD COLUMN quelldatei TEXT")   # ungeteilte Original-PDF
+    if "seiten" not in spalten:
+        con.execute("ALTER TABLE stimmen ADD COLUMN seiten TEXT")       # z.B. "3-4"
+    con.commit()
     con.close()
 
 
@@ -289,10 +298,33 @@ def leere_stuecke_entfernen():
     db().execute("DELETE FROM stuecke WHERE id NOT IN (SELECT stueck_id FROM stimmen)")
 
 
-def datei_loeschen(name):
-    pfad = os.path.join(PDF_ORDNER, os.path.basename(name))
-    if os.path.exists(pfad):
-        os.remove(pfad)
+def dateien_loeschen_falls_unbenutzt(namen):
+    """Löscht PDF-Dateien, auf die keine Stimme mehr verweist (weder als Datei noch als Quelle)."""
+    for name in {n for n in namen if n}:
+        if eins("SELECT 1 FROM stimmen WHERE datei=? OR quelldatei=?", name, name):
+            continue
+        pfad = os.path.join(PDF_ORDNER, os.path.basename(name))
+        if os.path.exists(pfad):
+            os.remove(pfad)
+
+
+def seitenzahl(name):
+    try:
+        return len(PdfReader(os.path.join(PDF_ORDNER, name)).pages)
+    except Exception:
+        return 0
+
+
+def pdf_teil_speichern(quelle, von, bis):
+    """Schreibt die Seiten von..bis (1-basiert) der Quell-PDF in eine neue Datei, gibt den Namen zurück."""
+    reader = PdfReader(os.path.join(PDF_ORDNER, quelle))
+    writer = PdfWriter()
+    for i in range(von - 1, bis):
+        writer.add_page(reader.pages[i])
+    name = uuid.uuid4().hex + ".pdf"
+    with open(os.path.join(PDF_ORDNER, name), "wb") as f:
+        writer.write(f)
+    return name
 
 
 def stimme_speichern(stimme_id, titel, komponist, arrangeur, stimme):
@@ -389,7 +421,7 @@ def archiv():
 @archivar_noetig
 def einlesen():
     if request.method == "POST":
-        anzahl, fehler = 0, []
+        anzahl, fehler, aufgeteilt = 0, [], []
         for f in request.files.getlist("pdfs"):
             if not f or not f.filename:
                 continue
@@ -404,16 +436,30 @@ def einlesen():
                     os.remove(pfad)
                     fehler.append(f"{f.filename}: Datei ist keine gültige PDF")
                     continue
-            info = analysiere_pdf(pfad, f.filename)
+            info, teile = analysiere_sammel_pdf(pfad, f.filename)
             titel = info["titel"] or os.path.splitext(f.filename)[0]
             sid = stueck_finden_oder_anlegen(titel, info["komponist"], info["arrangeur"])
-            db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle, geprueft)
-                            VALUES(?,?,?,?,?,?,0)""",
-                         (sid, info["stimme"], name, f.filename, info["rohtext"], info["quelle"]))
-            anzahl += 1
+            if len(teile) > 1:
+                # Sammel-PDF (ganzer Stimmensatz): in einzelne Stimmen auftrennen,
+                # alle Stimmen bekommen Titel, Komponist und Arrangeur des Stücks.
+                for t in teile:
+                    db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle,
+                                    geprueft, quelldatei, seiten) VALUES(?,?,?,?,?,?,0,?,?)""",
+                                 (sid, t["stimme"], pdf_teil_speichern(name, t["von"], t["bis"]),
+                                  f"{f.filename} (S. {t['von']}–{t['bis']})", info["rohtext"], info["quelle"],
+                                  name, f"{t['von']}-{t['bis']}"))
+                aufgeteilt.append(f"{f.filename}: {len(teile)} Stimmen erkannt")
+                anzahl += len(teile)
+            else:
+                db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle, geprueft)
+                                VALUES(?,?,?,?,?,?,0)""",
+                             (sid, info["stimme"], name, f.filename, info["rohtext"], info["quelle"]))
+                anzahl += 1
         db().commit()
         if anzahl:
-            flash(f"{anzahl} Datei(en) eingelesen. Bitte die erkannten Daten prüfen.", "ok")
+            flash(f"{anzahl} Stimme(n) eingelesen. Bitte die erkannten Daten prüfen.", "ok")
+        for a in aufgeteilt:
+            flash(f"Aufgetrennt – {a}.", "ok")
         for fe in fehler:
             flash(fe, "fehler")
         return redirect(url_for("pruefen") if anzahl else url_for("einlesen"))
@@ -469,7 +515,7 @@ def stimme_loeschen_intern(sid, ziel):
         db().execute("DELETE FROM stimmen WHERE id=?", (sid,))
         leere_stuecke_entfernen()
         db().commit()
-        datei_loeschen(row["datei"])
+        dateien_loeschen_falls_unbenutzt([row["datei"], row["quelldatei"]])
         flash(f"Stimme „{row['stimme'] or row['originalname']}“ gelöscht.", "ok")
     return redirect(ziel)
 
@@ -495,6 +541,78 @@ def stimme_pdf(sid):
     name = dateiname_sicher(f"{row['titel']} - {row['stimme'] or 'Stimme'}") + ".pdf"
     return send_file(os.path.join(PDF_ORDNER, row["datei"]), mimetype="application/pdf",
                      as_attachment=bool(request.args.get("download")), download_name=name)
+
+
+def teile_aus_formular(seiten_gesamt):
+    """Liest die Zeilen (Stimme, von, bis) des Aufteilen-Formulars und prüft sie."""
+    teile = []
+    for stimme, von, bis in zip(request.form.getlist("stimme"), request.form.getlist("von"),
+                                request.form.getlist("bis")):
+        if not (stimme.strip() or von.strip() or bis.strip()):
+            continue
+        try:
+            von, bis = int(von), int(bis)
+        except ValueError:
+            raise ValueError("Bitte bei jeder Stimme die Seiten als Zahl angeben.")
+        if not 1 <= von <= bis <= seiten_gesamt:
+            raise ValueError(f"Ungültiger Seitenbereich {von}–{bis} (die PDF hat {seiten_gesamt} Seiten).")
+        teile.append({"stimme": normalisiere_stimme(stimme), "von": von, "bis": bis})
+    if not teile:
+        raise ValueError("Mindestens eine Stimme angeben.")
+    return teile
+
+
+@app.route("/stimme/<int:sid>/aufteilen", methods=["GET", "POST"])
+@archivar_noetig
+def aufteilen(sid):
+    """Seitenbereiche einer (Sammel-)PDF den einzelnen Stimmen zuordnen – auch für Scans."""
+    row = eins("SELECT s.*, st.titel FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id WHERE s.id=?", sid)
+    if not row:
+        abort(404)
+    quelle = row["quelldatei"] or row["datei"]
+    gesamt = seitenzahl(quelle)
+    if row["quelldatei"]:
+        bisher = alle("SELECT * FROM stimmen WHERE quelldatei=? ORDER BY CAST(seiten AS INTEGER)", quelle)
+    else:
+        bisher = [row]
+    if request.method == "POST":
+        try:
+            teile = teile_aus_formular(gesamt)
+        except ValueError as e:
+            flash(str(e), "fehler")
+            return redirect(url_for("aufteilen", sid=sid))
+        alte_dateien = [r["datei"] for r in bisher]
+        for r in bisher:
+            db().execute("DELETE FROM stimmen WHERE id=?", (r["id"],))
+        for t in teile:
+            db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle, geprueft,
+                            quelldatei, seiten) VALUES(?,?,?,?,?,?,1,?,?)""",
+                         (row["stueck_id"], t["stimme"], pdf_teil_speichern(quelle, t["von"], t["bis"]),
+                          f"{row['originalname'].split(' (S. ')[0]} (S. {t['von']}–{t['bis']})",
+                          row["rohtext"], row["quelle"], quelle, f"{t['von']}-{t['bis']}"))
+        leere_stuecke_entfernen()
+        db().commit()
+        dateien_loeschen_falls_unbenutzt(alte_dateien)
+        flash(f"In {len(teile)} Stimme(n) aufgeteilt.", "ok")
+        return redirect(url_for("stueck", stid=row["stueck_id"]))
+    if row["quelldatei"]:
+        vorschlag = [{"stimme": r["stimme"], "von": int(r["seiten"].split("-")[0]),
+                      "bis": int(r["seiten"].split("-")[1])} for r in bisher]
+    else:
+        _, vorschlag = analysiere_sammel_pdf(os.path.join(PDF_ORDNER, quelle), row["originalname"] or "")
+        if len(vorschlag) == 1:
+            vorschlag[0]["stimme"] = row["stimme"]
+    return render_template("aufteilen.html", s=row, gesamt=gesamt, teile=vorschlag,
+                           bekannte=bekannte_stimmen(), andere=len({r["stueck_id"] for r in bisher}) > 1)
+
+
+@app.route("/stimme/<int:sid>/quelle")
+@archivar_noetig
+def quelle_pdf(sid):
+    row = eins("SELECT * FROM stimmen WHERE id=?", sid)
+    if not row:
+        abort(404)
+    return send_file(os.path.join(PDF_ORDNER, row["quelldatei"] or row["datei"]), mimetype="application/pdf")
 
 
 @app.route("/stueck/<int:stid>", methods=["GET", "POST"])
@@ -524,7 +642,7 @@ def stueck(stid):
         db().commit()
         flash("Stück gespeichert.", "ok")
         return redirect(url_for("stueck", stid=stid))
-    stimmen = alle("SELECT * FROM stimmen WHERE stueck_id=? ORDER BY stimme", stid)
+    stimmen = alle("SELECT * FROM stimmen WHERE stueck_id=? ORDER BY quelldatei IS NULL, quelldatei, CAST(seiten AS INTEGER), stimme", stid)
     in_mappen = alle("""SELECT m.* FROM mappen m JOIN mappe_stuecke ms ON ms.mappe_id=m.id
                         WHERE ms.stueck_id=? ORDER BY m.name""", stid)
     mappen = alle("SELECT * FROM mappen ORDER BY name")
@@ -536,12 +654,12 @@ def stueck(stid):
 def stueck_loeschen(stid):
     st = eins("SELECT * FROM stuecke WHERE id=?", stid)
     if st:
-        dateien = [r["datei"] for r in alle("SELECT datei FROM stimmen WHERE stueck_id=?", stid)]
+        rows = alle("SELECT datei, quelldatei FROM stimmen WHERE stueck_id=?", stid)
+        db().execute("DELETE FROM stimmen WHERE stueck_id=?", (stid,))
         db().execute("DELETE FROM stuecke WHERE id=?", (stid,))
         db().commit()
-        for d in dateien:
-            datei_loeschen(d)
-        flash(f"Stück „{st['titel']}“ mit {len(dateien)} Stimme(n) gelöscht.", "ok")
+        dateien_loeschen_falls_unbenutzt([r["datei"] for r in rows] + [r["quelldatei"] for r in rows])
+        flash(f"Stück „{st['titel']}“ mit {len(rows)} Stimme(n) gelöscht.", "ok")
     return redirect(url_for("archiv"))
 
 

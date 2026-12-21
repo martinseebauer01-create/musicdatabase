@@ -295,25 +295,57 @@ def _aus_dateiname(dateiname):
     return info
 
 
+def _seite_lesen(seite):
+    box = seite.mediabox
+    return _zeilen(_fragmente(seite)), float(box.width), float(box.height), float(box.bottom)
+
+
+def _header_info(zeilen, breite, hoehe, unten):
+    header = [z for z in zeilen if z["y"] >= unten + hoehe * 0.62] or zeilen[:12]
+    info = _aus_header(header, breite)
+    info["rohtext"] = "\n".join(z["text"] for z in header)[:2000]
+    return info
+
+
+_PARTITUR = re.compile(r"(?i)partitur|direktion|dirigier|score|conductor")
+
+
+def _stimmen_beginn(zeilen, hoehe, unten):
+    """Liefert die Stimme, wenn auf dieser Seite eine neue Stimme beginnt, sonst ''.
+
+    Eine neue Stimme erkennt man an einer Instrumentenbezeichnung oben auf der Seite.
+    Seiten mit vielen verschiedenen Instrumentennamen sind Partiturseiten (Beschriftung
+    der Notensysteme) und zählen nur, wenn oben ausdrücklich "Partitur"/"Direktion" steht.
+    """
+    oben = unten + hoehe * 0.75
+    treffer = []
+    for z in zeilen:  # von oben nach unten sortiert
+        t = finde_stimme(z["text"])
+        if t and t[1] >= 0.6:
+            treffer.append((z, t[0]))
+    if len({stimme_schluessel(s) for _, s in treffer}) >= 3:
+        for z, s in treffer:
+            if z["y"] >= oben and _PARTITUR.search(s):
+                return s
+        return ""
+    for z, s in treffer:
+        if z["y"] >= oben:
+            return s
+    return ""
+
+
 def analysiere_pdf(pfad, dateiname=""):
-    """Gibt dict mit titel, stimme, komponist, arrangeur, rohtext, quelle, seiten zurück."""
+    """Gibt dict mit titel, stimme, komponist, arrangeur, rohtext, quelle, seiten zurück
+    (gelesen wird der Kopf der ersten Seite)."""
     info = {"titel": "", "stimme": "", "komponist": "", "arrangeur": "",
             "rohtext": "", "quelle": "keine", "seiten": 0}
     try:
         reader = PdfReader(pfad)
         info["seiten"] = len(reader.pages)
         seite = reader.pages[0]
-        box = seite.mediabox
-        breite, hoehe = float(box.width), float(box.height)
-        unten = float(box.bottom)
-
-        zeilen = _zeilen(_fragmente(seite))
+        zeilen, breite, hoehe, unten = _seite_lesen(seite)
         if zeilen:
-            header = [z for z in zeilen if z["y"] >= unten + hoehe * 0.62]
-            if not header:
-                header = zeilen[:12]
-            info["rohtext"] = "\n".join(z["text"] for z in header)[:2000]
-            info.update(_aus_header(header, breite))
+            info.update(_header_info(zeilen, breite, hoehe, unten))
             info["quelle"] = "pdf"
         else:
             text = _saeubern(seite.extract_text() or "")
@@ -332,9 +364,49 @@ def analysiere_pdf(pfad, dateiname=""):
     return info
 
 
+def analysiere_sammel_pdf(pfad, dateiname=""):
+    """Für PDFs mit mehreren Stimmen eines Stücks (z.B. kompletter Stimmensatz).
+
+    Gibt (info, teile) zurück: info = gemeinsame Kopfdaten (Titel, Komponist, Arrangeur),
+    teile = [{"stimme", "von", "bis"}] mit Seitenbereichen (1-basiert). Ist nur eine Stimme
+    erkennbar, enthält teile genau einen Eintrag über alle Seiten.
+    """
+    info = analysiere_pdf(pfad, dateiname)
+    teile = []
+    try:
+        reader = PdfReader(pfad)
+        if len(reader.pages) > 1:
+            for nr, seite in enumerate(reader.pages, 1):
+                zeilen, breite, hoehe, unten = _seite_lesen(seite)
+                s = _stimmen_beginn(zeilen, hoehe, unten) if zeilen else ""
+                if s and (not teile or stimme_schluessel(s) != stimme_schluessel(teile[-1]["stimme"])):
+                    teile.append({"stimme": s, "von": nr, "bis": nr})
+                    # fehlende Kopfdaten (z.B. bei Deckblatt) vom Stimmenanfang ergänzen
+                    if not (info["komponist"] and info["arrangeur"] and info["quelle"] == "pdf"):
+                        h = _header_info(zeilen, breite, hoehe, unten)
+                        for feld in ("komponist", "arrangeur"):
+                            info[feld] = info[feld] or h[feld]
+                        if info["quelle"] != "pdf" and h["titel"]:
+                            info["titel"], info["quelle"] = h["titel"], "pdf"
+                elif teile:
+                    teile[-1]["bis"] = nr
+                else:
+                    teile.append({"stimme": "", "von": nr, "bis": nr})
+    except Exception:
+        teile = []
+    if len(teile) <= 1:
+        return info, [{"stimme": info["stimme"], "von": 1, "bis": max(info["seiten"], 1)}]
+    if not teile[0]["stimme"] and teile[0]["von"] == 1:
+        teile[0]["stimme"] = "" if stimme_schluessel(info["stimme"]) == stimme_schluessel(teile[1]["stimme"]) else info["stimme"]
+    return info, teile
+
+
 if __name__ == "__main__":
     import json
     import sys
     for p in sys.argv[1:]:
+        info, teile = analysiere_sammel_pdf(p, p)
         print(p)
-        print(json.dumps(analysiere_pdf(p, p), ensure_ascii=False, indent=2))
+        print(json.dumps({k: info[k] for k in ("titel", "komponist", "arrangeur", "seiten")}, ensure_ascii=False))
+        for t in teile:
+            print(f"  S. {t['von']}-{t['bis']}: {t['stimme'] or '(unbekannt)'}")

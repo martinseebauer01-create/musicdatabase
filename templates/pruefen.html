@@ -6,7 +6,8 @@
   <div class="karte leer">Alles geprüft. <a href="{{ url_for('einlesen') }}">Weitere Noten einlesen</a></div>
 {% else %}
 <p class="hinweis">Kontrolliere die automatisch gelesenen Angaben, korrigiere sie bei Bedarf und übernimm sie.
-  Gleicher Titel = gleiches Stück: alle Stimmen eines Stücks werden darunter zusammengefasst.</p>
+  Gleicher Titel = gleiches Stück: alle Stimmen eines Stücks werden darunter zusammengefasst.
+  Stimmen aus einer Sammel-PDF sind mit einer grünen Linie gruppiert; Titel, Komponist und Arrangeur änderst du dort für alle gemeinsam.</p>
 <datalist id="stimmen-liste">{% for s in bekannte %}<option value="{{ s }}">{% endfor %}</datalist>
 <form method="post">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
@@ -18,7 +19,9 @@
     </tr></thead>
     <tbody>
     {% for e in eintraege %}
-      <tr>
+      {% set vorher = loop.previtem if not loop.first else none %}
+      <tr {% if e.quelldatei %}data-gruppe="{{ e.quelldatei }}"{% endif %}
+          class="{{ 'gruppe-start' if e.quelldatei and (not vorher or vorher.quelldatei != e.quelldatei) }}">
         <td><input type="hidden" name="ids" value="{{ e.id }}"><input type="checkbox" class="ok" name="ok_{{ e.id }}" value="1" checked></td>
         <td class="datei">
           <a href="{{ url_for('stimme_pdf', sid=e.id) }}" target="_blank">{{ e.originalname }}</a>
@@ -26,12 +29,13 @@
           {% elif e.quelle == 'dateiname' %}<span class="etikett gelb">aus Dateiname</span>
           {% else %}<span class="etikett rot">nicht erkannt</span>{% endif %}
         </td>
-        <td><input name="titel_{{ e.id }}" value="{{ e.titel }}" required></td>
+        <td><input name="titel_{{ e.id }}" value="{{ e.titel }}" required data-feld="titel"></td>
         <td><input name="stimme_{{ e.id }}" value="{{ e.stimme }}" list="stimmen-liste" class="{{ 'fehlt' if not e.stimme }}"></td>
-        <td><input name="komponist_{{ e.id }}" value="{{ e.komponist or '' }}"></td>
-        <td><input name="arrangeur_{{ e.id }}" value="{{ e.arrangeur or '' }}"></td>
+        <td><input name="komponist_{{ e.id }}" value="{{ e.komponist or '' }}" data-feld="komponist"></td>
+        <td><input name="arrangeur_{{ e.id }}" value="{{ e.arrangeur or '' }}" data-feld="arrangeur"></td>
         <td class="aktionen">
           <a href="{{ url_for('stimme_bearbeiten', sid=e.id) }}" title="Mit Vorschau bearbeiten">Vorschau</a>
+          {% if e.quelldatei %}<a href="{{ url_for('aufteilen', sid=e.id) }}" title="Seitenaufteilung korrigieren">Aufteilen</a>{% endif %}
           <button name="loeschen" value="{{ e.id }}" class="link gefahr" formnovalidate onclick="return confirm('Diese Datei löschen?')">Löschen</button>
         </td>
       </tr>
@@ -41,5 +45,16 @@
   </div>
   <button class="primaer">Markierte übernehmen</button>
 </form>
+<script>
+  // Stimmen aus derselben Sammel-PDF gehören zum selben Stück:
+  // Titel, Komponist und Arrangeur werden in der ganzen Gruppe mitgeändert.
+  document.querySelectorAll('tr[data-gruppe] input[data-feld]').forEach(feld => {
+    feld.addEventListener('input', () => {
+      const gruppe = feld.closest('tr').dataset.gruppe;
+      document.querySelectorAll(`tr[data-gruppe="${gruppe}"] input[data-feld="${feld.dataset.feld}"]`)
+        .forEach(f => { if (f !== feld) f.value = feld.value; });
+    });
+  });
+</script>
 {% endif %}
 {% endblock %}

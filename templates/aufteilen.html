@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block titel %}Stimmen aufteilen – {{ s.titel }}{% endblock %}
+{% block inhalt %}
+<p class="pfad"><a href="{{ url_for('stueck', stid=s.stueck_id) }}">← {{ s.titel }}</a></p>
+<div class="zweispaltig aufteilen">
+  <form method="post" class="karte" id="aufteilen">
+    <h1>Stimmen aufteilen</h1>
+    <p class="hinweis">Die Original-PDF hat <b>{{ gesamt }} Seiten</b>. Lege fest, welche Seiten zu welcher Stimme gehören.
+      Rechts kannst du durch die Seiten blättern. Das funktioniert auch für gescannte Noten.</p>
+    {% if andere %}<p class="meldung fehler">Einige Stimmen aus dieser PDF wurden einem anderen Stück zugeordnet.
+      Nach dem Speichern liegen alle Stimmen wieder bei „{{ s.titel }}“.</p>{% endif %}
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <datalist id="stimmen-liste">{% for x in bekannte %}<option value="{{ x }}">{% endfor %}</datalist>
+    <table class="teile">
+      <thead><tr><th>Stimme</th><th>von Seite</th><th>bis Seite</th><th></th></tr></thead>
+      <tbody id="zeilen">
+      {% for t in teile %}
+        <tr>
+          <td><input name="stimme" value="{{ t.stimme }}" list="stimmen-liste" placeholder="z.B. 1. Klarinette in B" required></td>
+          <td><input name="von" type="number" min="1" max="{{ gesamt }}" value="{{ t.von }}" required></td>
+          <td><input name="bis" type="number" min="1" max="{{ gesamt }}" value="{{ t.bis }}" required></td>
+          <td class="aktionen">
+            <button type="button" class="link" onclick="zeigen(this)" title="Erste Seite rechts anzeigen">ansehen</button>
+            <button type="button" class="link gefahr" onclick="entfernen(this)" title="Zeile entfernen">✕</button>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="knoepfe">
+      <button type="button" onclick="neueZeile()">+ Stimme hinzufügen</button>
+      <button class="primaer">Aufteilen speichern</button>
+    </div>
+    <p class="hinweis">Beim Speichern werden die Stimmen dieser PDF neu erzeugt und gelten als geprüft.
+      Titel, Komponist und Arrangeur übernehmen sie vom Stück.</p>
+  </form>
+  <div>
+    <div class="seitenwahl">
+      Seite:
+      {% for n in range(1, gesamt + 1) %}<button type="button" class="seite" onclick="seite({{ n }})">{{ n }}</button>{% endfor %}
+    </div>
+    <iframe class="vorschau" id="vorschau" src="{{ url_for('quelle_pdf', sid=s.id) }}#page=1" title="Original-PDF"></iframe>
+  </div>
+</div>
+<script>
+  const basis = "{{ url_for('quelle_pdf', sid=s.id) }}", gesamt = {{ gesamt }};
+  function seite(n) {
+    const f = document.getElementById('vorschau');
+    f.src = basis + '?s=' + n + '#page=' + n;   // ?s erzwingt Neuladen auf der gewünschten Seite
+    document.querySelectorAll('.seite').forEach((b, i) => b.classList.toggle('aktiv', i + 1 === n));
+  }
+  function zeigen(btn) { seite(parseInt(btn.closest('tr').querySelector('[name=von]').value) || 1); }
+  function entfernen(btn) {
+    const tb = document.getElementById('zeilen');
+    if (tb.rows.length > 1) btn.closest('tr').remove();
+  }
+  function neueZeile() {
+    const tb = document.getElementById('zeilen'), letzte = tb.rows[tb.rows.length - 1];
+    const neu = letzte.cloneNode(true);
+    const bis = parseInt(letzte.querySelector('[name=bis]').value) || 0;
+    neu.querySelector('[name=stimme]').value = '';
+    neu.querySelector('[name=von]').value = Math.min(bis + 1, gesamt);
+    neu.querySelector('[name=bis]').value = Math.min(bis + 1, gesamt);
+    tb.appendChild(neu);
+    neu.querySelector('[name=stimme]').focus();
+  }
+</script>
+{% endblock %}

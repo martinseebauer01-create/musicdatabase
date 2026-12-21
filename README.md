@@ -17,6 +17,9 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 1. **Noten einlesen** – eine oder viele PDFs per Drag & Drop hochladen.
 2. **Prüfen** – die automatisch erkannten Angaben in einer Tabelle kontrollieren und übernehmen.
    Gleicher Titel = gleiches Stück: alle Stimmen werden unter einem Stück zusammengefasst.
+   **Ganze Stimmensätze** (eine PDF mit allen Stimmen eines Stücks) werden automatisch an den
+   Stimmenanfängen aufgetrennt; alle Stimmen bekommen Titel, Komponist und Arrangeur des Stücks.
+   Über **Aufteilen** lassen sich die Seitenbereiche korrigieren oder gescannte Sammel-PDFs von Hand aufteilen.
 3. **Musikanten** – jedem Musikanten seine Stimme(n) zuordnen (z. B. „1. Trompete“).
 4. **Mappen** – Stücke, die die Kapelle gerade spielt, in eine Mappe legen, sortieren und für Musikanten freigeben.
 

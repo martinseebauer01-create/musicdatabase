@@ -119,3 +119,31 @@ td.datei { max-width: 220px; font-size: .85rem; word-break: break-word; }
 details { margin-top: .5rem; }
 pre { white-space: pre-wrap; background: #faf8f3; padding: .6rem; border-radius: 6px; font-size: .8rem; }
 code { background: #f1eee6; padding: 0 .3rem; border-radius: 4px; }
+
+/* Stück-Seite: Stimmen auswählen und ansehen */
+.stimmen-ansicht { display: grid; grid-template-columns: minmax(300px, 430px) 1fr; gap: 1.2rem; align-items: start; }
+@media (max-width: 900px) { .stimmen-ansicht { grid-template-columns: 1fr; } }
+.stimmenwahl { list-style: none; padding: 0; margin: 0 0 1rem; }
+.stimmenwahl li { background: var(--karte); border: 1px solid var(--linie); border-radius: var(--r); margin-bottom: .4rem; padding: .3rem .6rem .5rem; }
+.stimme-knopf { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; width: 100%; border: none; background: none; padding: .35rem 0; text-align: left; }
+.stimme-knopf b { color: var(--blau); }
+.stimmenwahl li:has(.stimme-knopf.aktiv) { border-color: var(--wiese); box-shadow: inset 4px 0 0 var(--wiese); }
+.stimmenwahl .aktionen { display: flex; gap: .8rem; flex-wrap: wrap; font-size: .85rem; }
+.warnung-inline { color: var(--gelb); }
+
+/* Aufteilen */
+table.teile th, table.teile td { padding: .35rem .3rem; }
+table.teile { width: 100%; }
+table.teile input[name=stimme] { width: 100%; min-width: 0; }
+table.teile input[type=number] { width: 3.8rem; }
+.zweispaltig.aufteilen { grid-template-columns: minmax(340px, 500px) 1fr; }
+.seitenwahl { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; margin-bottom: .5rem; font-size: .9rem; }
+.seite { padding: .15rem .5rem; font-size: .85rem; }
+.seite.aktiv { background: var(--wiese); border-color: var(--wiese); color: #fff; }
+.gruppe-start td { border-top: 2px solid var(--wiese); }
+
+/* Benutzer-Tabelle: passt ohne seitliches Scrollen, Löschen immer sichtbar */
+.benutzer-tabelle input:not([type=checkbox]), .benutzer-tabelle select { width: 100%; min-width: 6rem; }
+.benutzer-tabelle td.aktionen { display: flex; gap: .4rem; align-items: center; }
+.benutzer-tabelle td.aktionen > * { margin-right: 0; }
+.benutzer-tabelle th:nth-child(4), .benutzer-tabelle td:nth-child(4) { width: 3.5rem; text-align: center; }
