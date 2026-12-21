@@ -11,7 +11,8 @@
 {% for m, stuecke in mappen %}
 <section class="karte">
   <div class="zeile">
-    <h2>{{ m.name }}{% if m.beschreibung %} <small>{{ m.beschreibung }}</small>{% endif %}</h2>
+    <h2>{{ m.name }}{% if m.beschreibung %} <small>{{ m.beschreibung }}</small>{% endif %}
+      {% if m.zugewiesen %}<span class="etikett">deine Stimme: {{ m.zugewiesen }}</span>{% endif %}</h2>
     <a class="knopf" href="{{ url_for('mappe_zip', mid=m.id) }}">Alle als ZIP</a>
   </div>
   <ol class="mappenliste">

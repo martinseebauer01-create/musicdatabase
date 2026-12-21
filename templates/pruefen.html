@@ -26,6 +26,7 @@
         <td class="datei">
           <a href="{{ url_for('stimme_pdf', sid=e.id) }}" target="_blank">{{ e.originalname }}</a>
           {% if e.quelle == 'pdf' %}<span class="etikett gruen">aus PDF</span>
+          {% elif e.quelle == 'ocr' %}<span class="etikett gruen">Texterkennung</span>
           {% elif e.quelle == 'dateiname' %}<span class="etikett gelb">aus Dateiname</span>
           {% else %}<span class="etikett rot">nicht erkannt</span>{% endif %}
         </td>
@@ -39,6 +40,33 @@
           <button name="loeschen" value="{{ e.id }}" class="link gefahr" formnovalidate onclick="return confirm('Diese Datei löschen?')">Löschen</button>
         </td>
       </tr>
+      {% if e.id in doppelt %}{% set alt = doppelt[e.id][0] %}
+      <tr class="doppelt-zeile" {% if e.quelldatei %}data-gruppe="{{ e.quelldatei }}"{% endif %}>
+        <td></td>
+        <td colspan="6">
+          <input type="hidden" name="doppelt_ids_{{ e.id }}" value="{{ doppelt[e.id]|map(attribute='id')|join(',') }}">
+          <div class="doppelt-kopf">
+            <span class="etikett rot">bereits vorhanden</span>
+            <b>{{ e.stimme }}</b> gibt es in „{{ e.titel }}“ schon
+            ({{ alt.originalname }}{% if alt.hochgeladen %}, eingelesen {{ alt.hochgeladen[:10] }}{% endif %}{% if doppelt[e.id]|length > 1 %}, {{ doppelt[e.id]|length }}×{% endif %}).
+            <span class="doppelt-wahl">
+              <label><input type="radio" name="doppelt_{{ e.id }}" value="alt"> alte behalten</label>
+              <label><input type="radio" name="doppelt_{{ e.id }}" value="neu"> neue behalten</label>
+              <label><input type="radio" name="doppelt_{{ e.id }}" value="beide" checked> beide behalten</label>
+            </span>
+          </div>
+          <details class="vergleich-auf">
+            <summary>beide nebeneinander ansehen</summary>
+            <div class="vergleich">
+              <figure><figcaption>Vorhanden: {{ alt.originalname }}</figcaption>
+                <iframe data-src="{{ url_for('stimme_pdf', sid=alt.id) }}"></iframe></figure>
+              <figure><figcaption>Neu: {{ e.originalname }}</figcaption>
+                <iframe data-src="{{ url_for('stimme_pdf', sid=e.id) }}"></iframe></figure>
+            </div>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
     {% endfor %}
     </tbody>
   </table>
@@ -46,6 +74,10 @@
   <button class="primaer">Markierte übernehmen</button>
 </form>
 <script>
+  // Vergleichs-PDFs erst beim Aufklappen laden
+  document.querySelectorAll('details.vergleich-auf').forEach(d => d.addEventListener('toggle', () => {
+    if (d.open) d.querySelectorAll('iframe[data-src]').forEach(f => { f.src = f.dataset.src; f.removeAttribute('data-src'); });
+  }));
   // Stimmen aus derselben Sammel-PDF gehören zum selben Stück:
   // Titel, Komponist und Arrangeur werden in der ganzen Gruppe mitgeändert.
   document.querySelectorAll('tr[data-gruppe] input[data-feld]').forEach(feld => {

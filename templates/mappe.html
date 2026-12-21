@@ -54,17 +54,30 @@
   <section>
     <form method="post" class="karte" id="freigaben">
       <h2>Freigabe für Musikanten</h2>
+      <p class="hinweis">Haken = Mappe freigeben. Rechts kannst du jedem eine Stimme zuweisen (z.B. „1. Posaune“ oder
+        „2. Tenorhorn“) – die bekommt er in allen Stücken dieser Mappe angezeigt.</p>
       <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="freigaben">
       {% if musikanten %}
         <label class="haken"><input type="checkbox" onclick="document.querySelectorAll('.fg').forEach(c => c.checked = this.checked)"> <i>alle auswählen</i></label>
         {% for x in musikanten %}
-          <label class="haken">
-            <input type="checkbox" class="fg" name="benutzer" value="{{ x.b.id }}" {{ 'checked' if x.b.id in freigegeben }}>
-            <span><b>{{ x.b.name or x.b.benutzername }}</b>
-              <small>{{ x.instrumente|join(', ') if x.instrumente else 'kein Instrument zugeordnet!' }}</small>
-              {% if x.instrumente and x.fehlend %}<small class="warnung">fehlt in: {{ x.fehlend|join(', ') }}</small>{% endif %}
-            </span>
-          </label>
+          <div class="freigabe-zeile">
+            <label class="haken">
+              <input type="checkbox" class="fg" name="benutzer" value="{{ x.b.id }}" {{ 'checked' if x.b.id in freigegeben }}>
+              <span><b>{{ x.b.name or x.b.benutzername }}</b>
+                <small>{{ x.instrumente|join(', ') if x.instrumente else 'kein Instrument zugeordnet!' }}</small>
+                {% if x.instrumente and x.fehlend %}<small class="warnung">fehlt in: {{ x.fehlend|join(', ') }}</small>{% endif %}
+              </span>
+            </label>
+            {% if x.instrumente %}
+            {% set aktuell = freigegeben.get(x.b.id, '') %}
+            <select name="stimme_{{ x.b.id }}" aria-label="Stimme für {{ x.b.name or x.b.benutzername }}"
+                    onchange="if (this.value) this.closest('.freigabe-zeile').querySelector('.fg').checked = true">
+              <option value="">– Stimme selbst wählen –</option>
+              {% for o in x.optionen %}<option {{ 'selected' if o == aktuell }}>{{ o }}</option>{% endfor %}
+              {% if aktuell and aktuell not in x.optionen %}<option selected>{{ aktuell }}</option>{% endif %}
+            </select>
+            {% endif %}
+          </div>
         {% endfor %}
         <button class="primaer">Freigaben speichern</button>
       {% else %}

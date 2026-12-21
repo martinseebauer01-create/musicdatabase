@@ -21,7 +21,12 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
    Stimmenanfängen aufgetrennt; alle Stimmen bekommen Titel, Komponist und Arrangeur des Stücks.
    Über **Aufteilen** lassen sich die Seitenbereiche korrigieren oder gescannte Sammel-PDFs von Hand aufteilen.
 3. **Musikanten** – jedem Musikanten seine Instrumente geben (z. B. „Posaune“).
+   In der **Mappe** kann man bei der Freigabe jedem Musikanten zusätzlich eine Stimme zuweisen
+   (z. B. „1. Posaune“ oder „2. Tenorhorn“) – die wird ihm in allen Stücken der Mappe angezeigt.
 4. **Mappen** – Stücke, die die Kapelle gerade spielt, in eine Mappe legen, sortieren und für Musikanten freigeben.
+
+**Doppelte Stimmen:** Wird eine Stimme eingelesen, die es im Stück schon gibt, zeigt „Prüfen“ den Hinweis
+„bereits vorhanden“, beide Fassungen nebeneinander und die Wahl *alte behalten / neue behalten / beide behalten*.
 
 ## Header-Erkennung
 
