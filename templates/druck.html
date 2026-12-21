@@ -4,7 +4,8 @@
 <p class="pfad"><a href="{{ url_for('mappe', mid=m.id) }}">← {{ m.name }}</a></p>
 <h1>Drucken <small>{{ m.name }}</small></h1>
 <p class="hinweis">Für die physische Mappe: Jeder Musikant bekommt eine PDF mit seiner festgelegten Stimme aus jedem Stück
-  (in der Reihenfolge der Mappe). Wer welche Stimme bekommt, legst du unter
+  (in der Reihenfolge der Mappe).
+  Die Musikanten sind nach ihrer Stimme gereiht wie im Archiv (Flöte, Klarinette, … 1. Posaune, 2. Posaune, … Bass). Wer welche Stimme bekommt, legst du unter
   <a href="{{ url_for('besetzung', mid=m.id) }}">Besetzung</a> fest.</p>
 {% if not uebersicht %}
   <div class="karte leer">Für diese Mappe ist noch kein Musikant freigegeben.</div>
@@ -19,7 +20,7 @@
 {% for u in uebersicht %}
 <section class="karte">
   <div class="zeile">
-    <h3>{{ u.b.name or u.b.benutzername }} <small>{{ u.seiten }} Seiten</small></h3>
+    <h3>{% if u.stimme %}<span class="etikett">{{ u.stimme }}</span> {% endif %}{{ u.b.name or u.b.benutzername }} <small>{{ u.seiten }} Seiten</small></h3>
     <div class="knoepfe">
       <a class="knopf" href="{{ url_for('mappe_druck', mid=m.id, benutzer=u.b.id, art='pdf') }}" target="_blank">🖨 PDF öffnen</a>
       <a class="knopf" href="{{ url_for('mappe_druck', mid=m.id, benutzer=u.b.id, art='pdf', download=1) }}">herunterladen</a>

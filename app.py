@@ -1171,17 +1171,29 @@ def druck_teile(mid, uid, tags=None):
     return [(st, festgelegte_stimme(uid, st["id"], mid, tags)) for st in mappe_stuecke(mid)]
 
 
+def druck_reihenfolge(mid, leute):
+    """Musikanten in Partiturordnung ihrer Stimme, wie im Archiv: 1. Posaune, 1. Posaune, 2. Posaune, 1. Bass …
+    Maßgeblich ist die Standard-Stimme der Mappe, sonst die erste festgelegte Stimme."""
+    liste = []
+    for b in leute:
+        teile = druck_teile(mid, b["id"])
+        haupt = b["standard"] or next((x["stimme"] for _, x in teile if x), "")
+        liste.append({"b": b, "teile": teile, "stimme": haupt})
+    liste.sort(key=lambda x: (sortierschluessel(x["stimme"]), alphabetisch(x["b"]["name"] or x["b"]["benutzername"])))
+    return liste
+
+
 def druck_pdf(mid, leute):
     writer = PdfWriter()
-    for b in leute:
-        oben = None
-        for st, s in druck_teile(mid, b["id"]):
+    for x in druck_reihenfolge(mid, leute):
+        b, oben = x["b"], None
+        for st, s in x["teile"]:
             if not s:
                 continue
             start = len(writer.pages)
             writer.append(os.path.join(PDF_ORDNER, s["datei"]), import_outline=False)
             if oben is None:
-                oben = writer.add_outline_item(b["name"] or b["benutzername"], start)
+                oben = writer.add_outline_item(" – ".join(filter(None, [x["stimme"], b["name"] or b["benutzername"]])), start)
             writer.add_outline_item(f"{st['titel']} – {s['stimme']}", start, parent=oben)
     puffer = io.BytesIO()
     if writer.pages:
@@ -1207,10 +1219,12 @@ def mappe_druck(mid):
     if art == "zip":
         puffer = io.BytesIO()
         with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
-            for b in leute:
+            for nr, x in enumerate(druck_reihenfolge(mid, leute), 1):
+                b = x["b"]
                 pdf = druck_pdf(mid, [b])
                 if pdf.getbuffer().nbytes:
-                    z.writestr(dateiname_sicher(f"{m['name']} - {b['name'] or b['benutzername']}") + ".pdf", pdf.read())
+                    name = " - ".join(filter(None, [f"{nr:02d}", x["stimme"], b["name"] or b["benutzername"]]))
+                    z.writestr(dateiname_sicher(name) + ".pdf", pdf.read())
         puffer.seek(0)
         return send_file(puffer, mimetype="application/zip", as_attachment=True,
                          download_name=dateiname_sicher(m["name"]) + " - Druck.zip")
@@ -1222,11 +1236,9 @@ def mappe_druck(mid):
         name = m["name"] + (" - " + (leute[0]["name"] or leute[0]["benutzername"]) if uid else " - alle Musikanten")
         return send_file(pdf, mimetype="application/pdf", as_attachment=bool(request.args.get("download")),
                          download_name=dateiname_sicher(name) + ".pdf")
-    uebersicht = []
-    for b in leute:
-        teile = druck_teile(mid, b["id"])
-        uebersicht.append({"b": b, "teile": teile,
-                           "seiten": sum(seitenzahl(s["datei"]) for _, s in teile if s)})
+    uebersicht = druck_reihenfolge(mid, leute)
+    for x in uebersicht:
+        x["seiten"] = sum(seitenzahl(s["datei"]) for _, s in x["teile"] if s)
     return render_template("druck.html", m=m, uebersicht=uebersicht)
 
 
