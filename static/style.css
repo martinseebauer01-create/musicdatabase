@@ -190,3 +190,18 @@ table.besetzung td.abweichend select { border-color: var(--gruen, #68a94a); back
 .druckliste { margin: .3rem 0 0; padding-left: 1.4rem; columns: 2 18rem; }
 .stimm-oeffner { display: inline-flex; gap: .3rem; align-items: center; }
 .stimm-oeffner select { margin: 0; max-width: 14rem; }
+
+/* Auftritt */
+.live { color: #ffdf5e; font-size: .8em; animation: blinken 1.6s infinite; }
+.live-etikett { color: #c0392b; font-weight: 600; }
+.live-etikett b { color: inherit; }
+@keyframes blinken { 50% { opacity: .35; } }
+.auftritt-jetzt { align-items: center; }
+.auftritt-steuerung { grid-template-columns: minmax(18rem, 1fr) 2fr; }
+.spielliste li.laeuft { border-color: #c0392b; background: #fff6f4; }
+.mappenwahl label { max-width: 24rem; }
+iframe.vorschau.gross { width: 100%; height: calc(100vh - 13rem); min-height: 480px; border: 1px solid #ccc; background: #fff; }
+.auftritt-kopf h1 { margin: 0; }
+@media (max-width: 800px) { .auftritt-steuerung { grid-template-columns: 1fr; } }
+
+h1 .etikett, h2 .etikett { font-family: Roboto, Arial, sans-serif; font-size: .8rem; letter-spacing: 0; text-transform: none; vertical-align: middle; }

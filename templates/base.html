@@ -21,8 +21,9 @@
       <a href="{{ url_for('mappen') }}" class="{{ 'aktiv' if request.endpoint in ('mappen','mappe') }}">Mappen</a>
       <a href="{{ url_for('musikanten') }}" class="{{ 'aktiv' if request.endpoint == 'musikanten' }}">Musikanten</a>
     {% else %}
-      <a href="{{ url_for('meine_noten') }}" class="aktiv">{{ 'Mappen' if current_user.ist_kapellmeister else 'Meine Noten' }}</a>
+      <a href="{{ url_for('meine_noten') }}" class="{{ 'aktiv' if request.endpoint == 'meine_noten' }}">{{ 'Mappen' if current_user.ist_kapellmeister else 'Meine Noten' }}</a>
     {% endif %}
+      <a href="{{ url_for('auftritt') }}" class="{{ 'aktiv' if request.endpoint == 'auftritt' }}">Auftritt{% if auftritt %} <span class="live" title="Auftritt läuft: {{ auftritt.titel }}">●</span>{% endif %}</a>
     {% if current_user.ist_admin %}
       <a href="{{ url_for('benutzer') }}" class="{{ 'aktiv' if request.endpoint == 'benutzer' }}">Benutzer</a>
       <a href="{{ url_for('instrumente') }}" class="{{ 'aktiv' if request.endpoint == 'instrumente' }}">Instrumente</a>
@@ -42,6 +43,21 @@
   {% endfor %}
   {% block inhalt %}{% endblock %}
 </main>
+{% if current_user.is_authenticated and current_user.rolle == 'musikant' and request.endpoint != 'auftritt' %}
+<script>
+  // Startet der Kapellmeister ein Stück, springen Musikanten auf jeder Seite automatisch zum Auftritt.
+  (function () {
+    const start = {{ (auftritt.version if auftritt else -1)|tojson }};
+    setInterval(async () => {
+      try {
+        const r = await fetch("{{ url_for('auftritt_status') }}", {cache: "no-store"});
+        const s = await r.json();
+        if (s.aktiv && s.version !== start) location.href = "{{ url_for('auftritt') }}";
+      } catch (e) { /* offline – später erneut */ }
+    }, 4000);
+  })();
+</script>
+{% endif %}
 <footer class="fuss">
   <span class="marke">𝄞 Notenarchiv</span>
   Digitale Notenverwaltung der Musikkapelle

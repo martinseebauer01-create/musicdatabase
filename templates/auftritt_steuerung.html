@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block titel %}Auftritt{% endblock %}
+{% macro knopf(aktion, text, klasse='', stid=none) -%}
+<form method="post" class="inline">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="{{ aktion }}">
+  {% if mid %}<input type="hidden" name="mappe_id" value="{{ mid }}">{% endif %}
+  {% if stid %}<input type="hidden" name="stueck_id" value="{{ stid }}">{% endif %}
+  <button class="{{ klasse }}">{{ text }}</button>
+</form>
+{%- endmacro %}
+{% block inhalt %}
+<div class="zeile">
+  <h1>Auftritt</h1>
+  {% if a %}
+  <div class="knoepfe auftritt-jetzt">
+    <span class="live-etikett">● Jetzt: <b>{{ a.titel }}</b></span>
+    {{ knopf('zurueck', '◀ vorheriges') }}
+    {{ knopf('weiter', 'nächstes ▶', 'primaer') }}
+    {{ knopf('beenden', 'Auftritt beenden', 'gefahr') }}
+  </div>
+  {% endif %}
+</div>
+<p class="hinweis">Wähle ein Stück und tippe auf <b>▶ spielen</b>: Bei allen angemeldeten Musikanten öffnet sich
+  innerhalb weniger Sekunden ihre Stimme dazu (die festgelegte oder ihre eigene Wahl).</p>
+
+<div class="zweispaltig auftritt-steuerung">
+  <section>
+    <form method="get" class="mappenwahl">
+      <label>Mappe
+        <select name="mappe" onchange="this.form.submit()">
+          {% for m in mappen %}<option value="{{ m.id }}" {{ 'selected' if m.id == mid }}>{{ m.name }}</option>{% endfor %}
+        </select></label>
+      <noscript><button>Anzeigen</button></noscript>
+    </form>
+    {% if not mappen %}<div class="karte leer">Es gibt noch keine Mappen.</div>{% endif %}
+    <ol class="mappenliste spielliste">
+      {% for st in stuecke %}
+      <li class="{{ 'laeuft' if a and a.stueck_id == st.id }}">
+        <div><b>{{ st.titel }}</b> <small>{{ st.komponist }}</small></div>
+        <div class="aktionen">
+          {% if a and a.stueck_id == st.id %}<span class="live-etikett">● läuft</span>
+          {% else %}{{ knopf('start', '▶ spielen', 'primaer', st.id) }}{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  <section>
+    {% if a and partitur %}
+      <div class="zeile">
+        <h2>{{ a.titel }}</h2>
+        <span class="stimm-oeffner">
+          <select aria-label="Stimme ansehen" onchange="document.getElementById('partitur').src = this.value">
+            {% for s in stimmen %}<option value="{{ url_for('stimme_pdf', sid=s.id) }}" {{ 'selected' if s.id == partitur.id }}>{{ s.stimme or '?' }}</option>{% endfor %}
+          </select>
+        </span>
+      </div>
+      <iframe class="vorschau gross" id="partitur" src="{{ url_for('stimme_pdf', sid=partitur.id) }}" title="Partitur"></iframe>
+    {% elif a %}
+      <div class="karte leer">Für „{{ a.titel }}“ sind keine Noten im Archiv.</div>
+    {% else %}
+      <div class="karte leer">Gerade läuft kein Auftritt. Tippe bei einem Stück auf <b>▶ spielen</b>.</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

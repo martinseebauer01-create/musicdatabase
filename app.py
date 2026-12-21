@@ -16,7 +16,7 @@ import uuid
 import zipfile
 from functools import wraps
 
-from flask import (Flask, Response, abort, flash, g, redirect, render_template,
+from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template,
                    request, send_file, session, url_for)
 from flask_login import (LoginManager, UserMixin, current_user, login_required,
                          login_user, logout_user)
@@ -108,6 +108,14 @@ CREATE TABLE IF NOT EXISTS stueck_besetzung(
   benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
   stimme TEXT NOT NULL,
   PRIMARY KEY(stueck_id, benutzer_id));
+CREATE TABLE IF NOT EXISTS auftritt(
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  aktiv INTEGER NOT NULL DEFAULT 0,
+  mappe_id INTEGER REFERENCES mappen(id) ON DELETE SET NULL,
+  stueck_id INTEGER REFERENCES stuecke(id) ON DELETE SET NULL,
+  version INTEGER NOT NULL DEFAULT 0,
+  geaendert TEXT);
+INSERT OR IGNORE INTO auftritt(id) VALUES(1);
 CREATE TABLE IF NOT EXISTS mappe_freigaben(
   mappe_id INTEGER NOT NULL REFERENCES mappen(id) ON DELETE CASCADE,
   benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
@@ -256,7 +264,14 @@ def _kontext():
     offen = 0
     if current_user.is_authenticated and current_user.ist_archivar:
         offen = eins("SELECT COUNT(*) n FROM stimmen WHERE geprueft=0")["n"]
-    return {"offen_zu_pruefen": offen}
+    return {"offen_zu_pruefen": offen,
+            "auftritt": auftritt_stand() if current_user.is_authenticated else None}
+
+
+def auftritt_stand():
+    """Aktueller Auftritt: welches Stück der Kapellmeister gerade spielen lässt."""
+    a = eins("""SELECT a.*, st.titel FROM auftritt a LEFT JOIN stuecke st ON st.id=a.stueck_id WHERE a.id=1""")
+    return a if a and a["aktiv"] and a["stueck_id"] else None
 
 
 @app.before_request
@@ -621,6 +636,9 @@ def musikant_stimmen_in_mappe(benutzer, mappe_id):
 def musikant_darf(stimme_row):
     if familie(stimme_row["stimme"]) not in set(current_user.instrumente()):
         return False
+    a = auftritt_stand()
+    if a and a["stueck_id"] == stimme_row["stueck_id"]:
+        return True
     return eins("""SELECT 1 FROM mappe_freigaben f JOIN mappe_stuecke ms ON ms.mappe_id=f.mappe_id
                    WHERE f.benutzer_id=? AND ms.stueck_id=?""", current_user.id, stimme_row["stueck_id"]) is not None
 
@@ -1365,7 +1383,9 @@ def stimme_waehlen():
     """Musikant wählt für ein Stück eine seiner möglichen Stimmen; die Wahl wird gespeichert."""
     stid = request.form.get("stueck_id", type=int)
     sid = request.form.get("stimme_id", type=int)
-    if not eins("""SELECT 1 FROM mappe_freigaben f JOIN mappe_stuecke ms ON ms.mappe_id=f.mappe_id
+    a = auftritt_stand()
+    im_auftritt = bool(a and a["stueck_id"] == stid)
+    if not im_auftritt and not eins("""SELECT 1 FROM mappe_freigaben f JOIN mappe_stuecke ms ON ms.mappe_id=f.mappe_id
                    WHERE f.benutzer_id=? AND ms.stueck_id=?""", current_user.id, stid):
         abort(403)
     kandidaten, _ = musikant_auswahl(current_user.id, stid)
@@ -1375,7 +1395,61 @@ def stimme_waehlen():
     db().execute("""INSERT OR REPLACE INTO stimmen_wahl(benutzer_id, stueck_id, stimme_id, stimme_name, gewaehlt)
                     VALUES(?,?,?,?,CURRENT_TIMESTAMP)""", (current_user.id, stid, sid, gewaehlt["stimme"]))
     db().commit()
+    if request.form.get("zurueck") == "auftritt":
+        return redirect(url_for("auftritt"))
     return redirect(url_for("meine_noten") + f"#st{stid}")
+
+
+# --------------------------------------------------------------------------- Auftritt
+
+@app.route("/auftritt", methods=["GET", "POST"])
+@login_required
+def auftritt():
+    """Kapellmeister wählt das Stück – bei allen Musikanten öffnet sich ihre Stimme dazu."""
+    if request.method == "POST":
+        if not current_user.sieht_alle_stimmen:
+            abort(403)
+        aktion = request.form.get("aktion")
+        a = eins("SELECT * FROM auftritt WHERE id=1")
+        mid = request.form.get("mappe_id", type=int) or a["mappe_id"]
+        stid = request.form.get("stueck_id", type=int)
+        if aktion == "beenden":
+            db().execute("UPDATE auftritt SET aktiv=0, version=version+1, geaendert=CURRENT_TIMESTAMP WHERE id=1")
+        else:
+            liste = [st["id"] for st in mappe_stuecke(mid)] if mid else []
+            if aktion in ("weiter", "zurueck") and a["stueck_id"] in liste:
+                i = liste.index(a["stueck_id"]) + (1 if aktion == "weiter" else -1)
+                stid = liste[i] if 0 <= i < len(liste) else None
+            if stid and (stid in liste or eins("SELECT 1 FROM stuecke WHERE id=?", stid)):
+                db().execute("""UPDATE auftritt SET aktiv=1, mappe_id=?, stueck_id=?, version=version+1,
+                                geaendert=CURRENT_TIMESTAMP WHERE id=1""", (mid, stid))
+        db().commit()
+        return redirect(url_for("auftritt", mappe=mid) if mid else url_for("auftritt"))
+
+    a = auftritt_stand()
+    version = eins("SELECT version FROM auftritt WHERE id=1")["version"]
+    if current_user.sieht_alle_stimmen:
+        alle_mappen = alle("SELECT * FROM mappen ORDER BY name COLLATE NOCASE")
+        mid = request.args.get("mappe", type=int) or (a["mappe_id"] if a else None) or \
+            (alle_mappen[0]["id"] if alle_mappen else None)
+        stuecke = mappe_stuecke(mid) if mid else []
+        partitur, stimmen = None, []
+        if a:
+            stimmen = sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", a["stueck_id"]))
+            partitur = next((s for s in stimmen if ist_partitur(s["stimme"])), stimmen[0] if stimmen else None)
+        return render_template("auftritt_steuerung.html", a=a, mappen=alle_mappen, mid=mid, stuecke=stuecke,
+                               partitur=partitur, stimmen=stimmen, version=version)
+    kandidaten, gewaehlt = (musikant_auswahl(current_user.id, a["stueck_id"]) if a else ([], None))
+    return render_template("auftritt.html", a=a, kandidaten=kandidaten, gewaehlt=gewaehlt, version=version)
+
+
+@app.route("/auftritt/stand")
+@login_required
+def auftritt_status():
+    a = auftritt_stand()
+    v = eins("SELECT version FROM auftritt WHERE id=1")["version"]
+    return jsonify(aktiv=bool(a), version=v, stueck_id=a["stueck_id"] if a else None,
+                   titel=a["titel"] if a else None)
 
 
 @app.errorhandler(403)

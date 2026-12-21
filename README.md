@@ -10,7 +10,7 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 |---|---|
 | **Administrator** | Benutzer anlegen, Rollen vergeben, Passwörter zurücksetzen, **Instrumente** verwalten (hinzufügen, löschen, Reihenfolge) – plus alles, was der Archivar darf |
 | **Archivar** | PDFs einlesen, erkannte Daten prüfen und bearbeiten, Noten herunterladen/exportieren, Mappen zusammenstellen und für Musikanten freigeben, Musikanten ihre Stimmen zuordnen |
-| **Kapellmeister** | sieht alle Mappen mit allen Stimmen, vor allem die **Partitur** (Direktion); kann nichts ändern |
+| **Kapellmeister** | sieht alle Mappen mit allen Stimmen, vor allem die **Partitur** (Direktion); steuert den **Auftritt**; kann sonst nichts ändern |
 | **Musikant** | hat ein oder mehrere Instrumente (z. B. Posaune); sieht in freigegebenen Mappen nur Stimmen dieser Instrumente, wählt seine (1./2./3. Posaune …) – die Wahl bleibt je Stück gespeichert |
 
 ## Ablauf
@@ -32,6 +32,10 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 
 **Doppelte Stimmen:** Wird eine Stimme eingelesen, die es im Stück schon gibt, zeigt „Prüfen“ den Hinweis
 „bereits vorhanden“, beide Fassungen nebeneinander und die Wahl *alte behalten / neue behalten / beide behalten*.
+
+**Auftritt:** Der Kapellmeister (oder Archivar) wählt im Reiter „Auftritt“ eine Mappe und tippt bei einem Stück auf
+**▶ spielen** bzw. „nächstes ▶“. Alle angemeldeten Musikanten springen innerhalb weniger Sekunden auf ihre Stimme
+dieses Stücks – egal auf welcher Seite sie gerade sind. „Auftritt beenden“ beendet das.
 
 ## Header-Erkennung
 
