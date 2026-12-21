@@ -19,6 +19,7 @@
       <div class="aktionen">
         {% if x.partitur %}
           <a class="knopf primaer" href="{{ url_for('stimme_pdf', sid=x.partitur[0].id) }}" target="_blank">Partitur</a>
+          {% if x.partitur[0].musicxml %}<a class="link" href="{{ url_for('stimme_musicxml', sid=x.partitur[0].id) }}">MusicXML</a>{% endif %}
         {% else %}<span class="hinweis">keine Partitur</span>{% endif %}
         {% if x.stimmen %}
         <span class="stimm-oeffner">

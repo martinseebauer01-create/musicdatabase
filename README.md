@@ -42,6 +42,25 @@ Bildschirmbreite (höhere Seiten scrollen nach unten); bei mehrseitigen Stücken
 Rechts tippen = weiter, links = zurück, Mitte = Leiste; Pfeiltasten/Blätterpedale gehen auch.
 Das Vollbild bleibt beim Stückwechsel erhalten, und der Bildschirm bleibt (wo der Browser es erlaubt) an.
 
+## MusicXML (Notenerkennung)
+
+Zu jeder Stimme erstellt das Archiv neben der PDF automatisch eine **MusicXML-Datei** (`.mxl`), die sich in
+MuseScore, Sibelius, Finale, Dorico, Capella usw. öffnen und weiterbearbeiten lässt. Die Notenerkennung (OMR)
+macht das freie Programm [Audiveris](https://github.com/Audiveris/audiveris).
+
+- **Installieren:** Linux: erledigt `linux/installieren.sh` (überspringen mit `OMR=nein`). Windows: von den
+  [Audiveris-Releases](https://github.com/Audiveris/audiveris/releases) den Installer `…-windows-x86_64.msi`
+  installieren. Anderer Ort: Umgebungsvariable `AUDIVERIS_CMD`. Audiveris braucht viel Speicher (ab 4 GB RAM).
+- **Ablauf:** Neue und alle bereits vorhandenen Stimmen kommen in eine Warteschlange. Läuft das Archiv mit
+  `server.py` (bzw. als Dienst), arbeitet es sie im Hintergrund nacheinander ab (je Stimme ca. 20 Sekunden bis einige
+  Minuten). Sonst unter „Noten einlesen“ auf **Jetzt erkennen** oder `python omr_noten.py`.
+- **Download:** im Stück („MusicXML“ neben „PDF“), bei der Stimme, für Musikanten bei ihrer Stimme und für den
+  Kapellmeister bei der Partitur.
+- **Fehler korrigieren:** Automatisch erkannte Noten enthalten oft Fehler, besonders bei schlechten Scans (am besten
+  300 dpi, Graustufen). Die korrigierte Fassung aus MuseScore (*Exportieren → MusicXML*) bei der Stimme hochladen –
+  sie ersetzt die erkannte. „Noten neu erkennen“ startet die Erkennung erneut.
+- Auf PythonAnywhere ist Audiveris nicht verfügbar; die Stimmen warten dort einfach.
+
 ## Scans per E-Mail (ohne Browser)
 
 Der Drucker scannt mit „Scan an E-Mail“ an eine **eigene Adresse nur für Noten**. Die App holt die Mails per
@@ -159,6 +178,7 @@ Alles liegt im Ordner `daten/` (wird von Git ignoriert):
 
 - `noten.db` – SQLite-Datenbank (Benutzer, Stücke, Stimmen, Mappen, Freigaben)
 - `pdfs/` – die hochgeladenen PDF-Dateien
+- `musicxml/` – die erkannten bzw. hochgeladenen MusicXML-Dateien
 - `secret.key` – Schlüssel für die Anmelde-Sitzungen
 
 Zum Sichern einfach den Ordner `daten/` kopieren. Mit der Umgebungsvariable `NOTENARCHIV_DATEN` kann ein anderer Speicherort gewählt werden.

@@ -42,6 +42,37 @@ cd "$ORDNER"
 .venv/bin/pip install -q -r requirements.txt
 mkdir -p daten
 
+if [ "${OMR:-ja}" != "nein" ] && [ ! -x /opt/audiveris/bin/Audiveris ]; then
+  schritt "Notenerkennung Audiveris installieren (PDF -> MusicXML)"
+  # Überspringen mit:  OMR=nein bash linux/installieren.sh
+  if [ "$(dpkg --print-architecture)" != "amd64" ]; then
+    echo "   Audiveris gibt es nur für 64-Bit-PCs (amd64) – übersprungen."
+  else
+    sudo apt-get install -y -q curl >/dev/null
+    VERSION_ID="$(. /etc/os-release && echo "${VERSION_ID:-}")"
+    URL="$(curl -fsSL https://api.github.com/repos/Audiveris/audiveris/releases/latest | python3 -c '
+import json, sys
+wunsch = sys.argv[1]
+debs = [a["browser_download_url"] for a in json.load(sys.stdin).get("assets", [])
+        if a["name"].endswith("x86_64.deb") and "ubuntu" in a["name"]]
+passend = [u for u in debs if "ubuntu" + wunsch + "-" in u]
+print((passend or sorted(debs))[-1] if debs else "")' "$VERSION_ID" || true)"
+    if [ -z "$URL" ]; then
+      echo "   Kein passendes Audiveris-Paket gefunden – bitte später von Hand installieren (siehe README)."
+    else
+      echo "   lade $(basename "$URL") …"
+      DEB="$(mktemp -d)/$(basename "$URL")"
+      curl -fL --progress-bar -o "$DEB" "$URL"
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$DEB" || \
+        echo "   Installation von Audiveris fehlgeschlagen – das Notenarchiv läuft trotzdem, nur ohne MusicXML."
+      rm -f "$DEB"
+    fi
+    if [ "$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)" -lt 3500 ]; then
+      echo "   Hinweis: Die Notenerkennung braucht viel Speicher; mit weniger als 4 GB RAM kann sie langsam sein oder abbrechen."
+    fi
+  fi
+fi
+
 schritt "Dienst einrichten (Start beim Hochfahren, Neustart nach Fehlern)"
 sudo tee "$DIENST" >/dev/null <<EOF
 [Unit]

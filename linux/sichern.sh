@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Notenarchiv sichern: Datenbank (im laufenden Betrieb konsistent), PDFs und Schlüssel
+# Notenarchiv sichern: Datenbank (im laufenden Betrieb konsistent), PDFs, MusicXML und Schlüssel
 # in eine Datei  ~/notenarchiv-sicherungen/notenarchiv-JJJJ-MM-TT-HHMM.tar.gz
 #
 #   bash linux/sichern.sh
@@ -32,6 +32,7 @@ with ziel:
 ziel.close(); quelle.close()
 EOF
 [ -d "$DATEN/pdfs" ] && cp -a "$DATEN/pdfs" "$TMP/"
+[ -d "$DATEN/musicxml" ] && cp -a "$DATEN/musicxml" "$TMP/"
 [ -f "$DATEN/secret.key" ] && cp -a "$DATEN/secret.key" "$TMP/"
 
 DATEI="$ZIEL/notenarchiv-$(date +%Y-%m-%d-%H%M).tar.gz"

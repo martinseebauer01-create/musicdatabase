@@ -27,6 +27,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from pypdf import PdfReader, PdfWriter
 
 import mail_import
+import omr_noten
 from pdf_header import (FAMILIEN_NAMEN, analysiere_sammel_pdf, instrument_familie,
                         normalisiere_stimme, stimme_schluessel,
                         titel_schluessel)
@@ -36,6 +37,8 @@ DATEN = os.environ.get("NOTENARCHIV_DATEN", os.path.join(BASIS, "daten"))
 PDF_ORDNER = os.path.join(DATEN, "pdfs")
 DB_PFAD = os.path.join(DATEN, "noten.db")
 os.makedirs(PDF_ORDNER, exist_ok=True)
+MXL_ORDNER = os.path.join(DATEN, "musicxml")      # per Notenerkennung erzeugte MusicXML-Dateien
+os.makedirs(MXL_ORDNER, exist_ok=True)
 
 
 def _geheimschluessel():
@@ -174,6 +177,13 @@ def db_init():
         con.execute("ALTER TABLE stimmen ADD COLUMN quelldatei TEXT")   # ungeteilte Original-PDF
     if "seiten" not in spalten:
         con.execute("ALTER TABLE stimmen ADD COLUMN seiten TEXT")       # z.B. "3-4"
+    # Notenerkennung: MusicXML neben der PDF; alle vorhandenen Stimmen kommen in die Warteschlange
+    if "musicxml" not in spalten:
+        con.execute("ALTER TABLE stimmen ADD COLUMN musicxml TEXT")
+    if "omr_status" not in spalten:   # wartet | laeuft | fertig | fehler | manuell
+        con.execute("ALTER TABLE stimmen ADD COLUMN omr_status TEXT NOT NULL DEFAULT 'wartet'")
+    if "omr_meldung" not in spalten:
+        con.execute("ALTER TABLE stimmen ADD COLUMN omr_meldung TEXT DEFAULT ''")
     if "sortierung" not in {r[1] for r in con.execute("PRAGMA table_info(mappen)")}:
         con.execute("ALTER TABLE mappen ADD COLUMN sortierung TEXT DEFAULT 'alphabet'")  # oder 'eigene'
     if "stimme" not in {r[1] for r in con.execute("PRAGMA table_info(mappe_freigaben)")}:
@@ -389,6 +399,18 @@ def dateien_loeschen_falls_unbenutzt(namen):
         pfad = os.path.join(PDF_ORDNER, os.path.basename(name))
         if os.path.exists(pfad):
             os.remove(pfad)
+    musicxml_aufraeumen()
+
+
+def musicxml_aufraeumen():
+    """Löscht MusicXML-Dateien, die zu keiner Stimme mehr gehören."""
+    benutzt = {r["musicxml"] for r in alle("SELECT musicxml FROM stimmen WHERE musicxml IS NOT NULL")}
+    for name in os.listdir(MXL_ORDNER):
+        if name not in benutzt and name.endswith((".mxl", ".musicxml")):
+            try:
+                os.remove(os.path.join(MXL_ORDNER, name))
+            except OSError:
+                pass
 
 
 def seitenzahl(name):
@@ -867,7 +889,7 @@ def einlesen():
             flash(fe, "fehler")
         return redirect(url_for("pruefen") if anzahl else url_for("einlesen"))
     e = einstellungen()
-    return render_template("einlesen.html", mail=e, mail_an=mail_eingerichtet(e))
+    return render_template("einlesen.html", mail=e, mail_an=mail_eingerichtet(e), omr=omr_stand())
 
 
 @app.route("/pruefen", methods=["GET", "POST"])
@@ -934,7 +956,7 @@ def stimme_bearbeiten(sid):
         neu = eins("SELECT stueck_id FROM stimmen WHERE id=?", sid)
         return redirect(url_for("stueck", stid=neu["stueck_id"]))
     titel = [r["titel"] for r in alle("SELECT titel FROM stuecke ORDER BY titel COLLATE NOCASE")]
-    return render_template("stimme.html", s=row, bekannte=bekannte_stimmen(), titel_liste=titel)
+    return render_template("stimme.html", s=row, omr_text=OMR_STATUS, omr_programm=bool(omr_noten.audiveris_finden()), bekannte=bekannte_stimmen(), titel_liste=titel)
 
 
 def stimme_loeschen_intern(sid, ziel):
@@ -958,9 +980,8 @@ def stimme_loeschen(sid):
     return stimme_loeschen_intern(sid, ziel)
 
 
-@app.route("/stimme/<int:sid>/pdf")
-@login_required
-def stimme_pdf(sid):
+def stimme_mit_zugriff(sid):
+    """Stimme laden und prüfen, ob der angemeldete Benutzer sie sehen darf (sonst 403/404)."""
     row = eins("SELECT s.*, st.titel FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id WHERE s.id=?", sid)
     if not row:
         abort(404)
@@ -969,9 +990,134 @@ def stimme_pdf(sid):
             abort(403)          # Kapellmeister: alle Stimmen der Stücke in Mappen
     elif not current_user.ist_archivar and not musikant_darf(row):
         abort(403)
+    return row
+
+
+@app.route("/stimme/<int:sid>/pdf")
+@login_required
+def stimme_pdf(sid):
+    row = stimme_mit_zugriff(sid)
     name = dateiname_sicher(f"{row['titel']} - {row['stimme'] or 'Stimme'}") + ".pdf"
     return send_file(os.path.join(PDF_ORDNER, row["datei"]), mimetype="application/pdf",
                      as_attachment=bool(request.args.get("download")), download_name=name)
+
+
+# --------------------------------------------------------------------------- Notenerkennung (MusicXML)
+
+OMR_SPERRE = threading.Lock()       # immer nur eine Erkennung gleichzeitig (braucht viel Speicher)
+OMR_STATUS = {"wartet": "wartet auf Erkennung", "laeuft": "wird gerade erkannt", "fertig": "erkannt",
+              "fehler": "Erkennung fehlgeschlagen", "manuell": "von Hand hochgeladen"}
+
+
+def omr_stand():
+    z = {r["omr_status"]: r["n"] for r in alle("SELECT omr_status, COUNT(*) n FROM stimmen GROUP BY omr_status")}
+    return {"programm": bool(omr_noten.audiveris_finden()), "aktiv": OMR_SPERRE.locked(),
+            "wartet": z.get("wartet", 0) + z.get("laeuft", 0), "fertig": z.get("fertig", 0) + z.get("manuell", 0),
+            "fehler": z.get("fehler", 0)}
+
+
+def omr_verarbeiten(ausgabe=None, stopp=None, max_anzahl=None):
+    """Wartende Stimmen nacheinander erkennen. Gibt die Anzahl verarbeiteter Stimmen zurück."""
+    if not OMR_SPERRE.acquire(blocking=False):
+        return 0
+    try:
+        programm = omr_noten.audiveris_finden()
+        if not programm:
+            return 0
+        db().execute("UPDATE stimmen SET omr_status='wartet' WHERE omr_status='laeuft'")   # z.B. nach Neustart
+        db().commit()
+        n = 0
+        while not (stopp and stopp.is_set()) and (max_anzahl is None or n < max_anzahl):
+            r = eins("""SELECT s.id, s.datei, s.stimme, st.titel FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                        WHERE s.omr_status='wartet' ORDER BY s.geprueft DESC, s.id LIMIT 1""")
+            if not r:
+                break
+            db().execute("UPDATE stimmen SET omr_status='laeuft', omr_meldung='' WHERE id=?", (r["id"],))
+            db().commit()
+            name = None
+            try:
+                inhalt, hinweis = omr_noten.erkennen(os.path.join(PDF_ORDNER, r["datei"]), programm)
+                name = uuid.uuid4().hex + ".mxl"
+                with open(os.path.join(MXL_ORDNER, name), "wb") as f:
+                    f.write(inhalt)
+                status, meldung = "fertig", hinweis
+            except omr_noten.OmrFehler as e:
+                status, meldung = "fehler", str(e)
+            except Exception as e:                       # nie die ganze Warteschlange anhalten
+                status, meldung = "fehler", f"Unerwarteter Fehler: {e}"[:300]
+            # Stimme könnte inzwischen gelöscht oder von Hand ersetzt worden sein
+            if eins("SELECT 1 FROM stimmen WHERE id=? AND omr_status='laeuft'", r["id"]):
+                db().execute("UPDATE stimmen SET omr_status=?, omr_meldung=?, musicxml=COALESCE(?, musicxml) WHERE id=?",
+                             (status, meldung, name, r["id"]))
+            db().commit()
+            musicxml_aufraeumen()
+            n += 1
+            if ausgabe:
+                ausgabe(f"{r['titel']} – {r['stimme'] or '?'}: {OMR_STATUS[status]}{(' – ' + meldung) if meldung else ''}")
+        return n
+    finally:
+        OMR_SPERRE.release()
+
+
+def omr_im_hintergrund():
+    def lauf():
+        with app.app_context():
+            omr_verarbeiten()
+    threading.Thread(target=lauf, daemon=True, name="omr").start()
+
+
+@app.route("/omr/starten", methods=["POST"])
+@archivar_noetig
+def omr_starten():
+    stand = omr_stand()
+    if not stand["programm"]:
+        flash("Die Notenerkennung (Audiveris) ist auf diesem Server nicht installiert.", "fehler")
+    elif stand["aktiv"]:
+        flash("Die Notenerkennung läuft bereits.", "ok")
+    elif not stand["wartet"]:
+        flash("Keine Stimmen warten auf die Notenerkennung.", "ok")
+    else:
+        omr_im_hintergrund()
+        flash(f"Notenerkennung gestartet – {stand['wartet']} Stimme(n) werden im Hintergrund verarbeitet.", "ok")
+    return redirect(request.form.get("zurueck") or url_for("einlesen"))
+
+
+@app.route("/stimme/<int:sid>/musicxml", methods=["GET", "POST"])
+@login_required
+def stimme_musicxml(sid):
+    if request.method == "POST":
+        if not current_user.ist_archivar:
+            abort(403)
+        row = eins("SELECT * FROM stimmen WHERE id=?", sid) or abort(404)
+        aktion = request.form.get("aktion")
+        if aktion == "neu":
+            db().execute("UPDATE stimmen SET omr_status='wartet', omr_meldung='' WHERE id=?", (sid,))
+            db().commit()
+            flash("Die Stimme wird neu erkannt (im Hintergrund).", "ok")
+            if omr_noten.audiveris_finden():
+                omr_im_hintergrund()
+        elif aktion == "hochladen":
+            f = request.files.get("datei")
+            inhalt = f.read() if f else b""
+            endung = omr_noten.ist_musicxml(inhalt) if inhalt else None
+            if not endung:
+                flash("Das ist keine MusicXML-Datei (.mxl oder .musicxml).", "fehler")
+            else:
+                name = uuid.uuid4().hex + endung
+                with open(os.path.join(MXL_ORDNER, name), "wb") as fh:
+                    fh.write(inhalt)
+                db().execute("UPDATE stimmen SET musicxml=?, omr_status='manuell', omr_meldung='' WHERE id=?", (name, sid))
+                db().commit()
+                musicxml_aufraeumen()
+                flash("MusicXML-Datei gespeichert.", "ok")
+        return redirect(request.form.get("zurueck") or url_for("stimme_bearbeiten", sid=row["id"]))
+    row = stimme_mit_zugriff(sid)
+    if not row["musicxml"] or not os.path.exists(os.path.join(MXL_ORDNER, row["musicxml"])):
+        abort(404)
+    endung = os.path.splitext(row["musicxml"])[1]
+    name = dateiname_sicher(f"{row['titel']} - {row['stimme'] or 'Stimme'}") + endung
+    typ = "application/vnd.recordare.musicxml" if endung == ".mxl" else "application/vnd.recordare.musicxml+xml"
+    return send_file(os.path.join(MXL_ORDNER, row["musicxml"]), mimetype=typ, as_attachment=True, download_name=name)
 
 
 def teile_aus_formular(seiten_gesamt):

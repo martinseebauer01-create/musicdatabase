@@ -258,3 +258,10 @@ body.hat-vollbild { overflow: hidden; }
 .protokoll li small { color: #888; margin-right: .4rem; }
 .protokoll li.ok::before { content: "✓ "; color: #3c8d2f; font-weight: 700; }
 .protokoll li.nein::before { content: "! "; color: #c0392b; font-weight: 700; }
+
+/* MusicXML */
+.musicxml-box { border-top: 1px solid #e5e5e5; margin-top: 1rem; padding-top: .6rem; }
+.musicxml-box h3 { margin: 0 0 .4rem; }
+.musicxml-box h3 small { font-weight: 400; color: #777; font-size: .8rem; }
+.musicxml-formulare { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: end; margin-top: 1rem; }
+.musicxml-formulare label { margin: 0; }

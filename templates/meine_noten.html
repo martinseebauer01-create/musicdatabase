@@ -34,6 +34,7 @@
           </form>
           {% endif %}
           <a class="knopf primaer" href="{{ url_for('stimme_pdf', sid=gewaehlt.id) }}" target="_blank">{{ gewaehlt.stimme }} öffnen</a>
+          {% if gewaehlt.musicxml %}<a class="link" href="{{ url_for('stimme_musicxml', sid=gewaehlt.id) }}" title="Zum Bearbeiten in MuseScore &amp; Co.">MusicXML</a>{% endif %}
         {% endif %}
       </div>
     </li>

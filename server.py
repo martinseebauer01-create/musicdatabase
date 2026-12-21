@@ -5,6 +5,7 @@
 - startet die App mit dem Webserver „waitress“ (statt des Entwicklungsservers von Flask)
 - erreichbar im ganzen Netzwerk: http://<Name-oder-IP-des-PCs>:5000 (Tablets, Handys)
 - ruft im Hintergrund regelmäßig das Scan-Postfach ab (Intervall unter „E-Mail-Import“)
+- erstellt im Hintergrund zu jeder Stimme eine MusicXML-Datei (Notenerkennung, falls Audiveris installiert ist)
 - schreibt ein Protokoll nach daten/server.log
 
 Umgebungsvariablen (optional): PORT (Standard 5000), HOST (Standard 0.0.0.0 = ganzes Netzwerk;
@@ -51,6 +52,24 @@ def mail_schleife(stopp):
             zuletzt = time.time()
 
 
+def omr_schleife(stopp):
+    """Notenerkennung: wartende Stimmen nacheinander in MusicXML übersetzen."""
+    import omr_noten
+    gemeldet = False
+    while not stopp.wait(30):
+        if not omr_noten.audiveris_finden():
+            if not gemeldet:
+                log.info("Notenerkennung: Audiveris nicht gefunden – MusicXML-Dateien werden nicht erstellt.")
+                gemeldet = True
+            continue
+        gemeldet = False
+        try:
+            with notenarchiv.app.app_context():
+                notenarchiv.omr_verarbeiten(ausgabe=lambda t: log.info("Notenerkennung: %s", t), stopp=stopp)
+        except Exception:
+            log.exception("Notenerkennung: unerwarteter Fehler")
+
+
 def adressen():
     namen = {socket.gethostname()}
     try:   # eigene Netzwerk-Adresse ermitteln (UDP-"Verbindung" schickt keine Daten)
@@ -72,6 +91,7 @@ def main():
     protokoll_einrichten()
     stopp = threading.Event()
     threading.Thread(target=mail_schleife, args=(stopp,), daemon=True, name="mail-import").start()
+    threading.Thread(target=omr_schleife, args=(stopp,), daemon=True, name="omr").start()
     log.info("Notenarchiv läuft – auf diesem PC: http://localhost:%s", PORT)
     if HOST == "0.0.0.0":
         for a in adressen():

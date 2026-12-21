@@ -19,6 +19,26 @@
 </form>
 
 <section class="karte mail-karte">
+  <h3>🎼 Notenerkennung (MusicXML)</h3>
+  <p>Jede Stimme bekommt neben der PDF automatisch eine MusicXML-Datei zum Weiterbearbeiten in MuseScore &amp; Co.</p>
+  <p>
+    <span class="etikett gruen">{{ omr.fertig }} fertig</span>
+    {% if omr.wartet %}<span class="etikett gelb">{{ omr.wartet }} warten</span>{% endif %}
+    {% if omr.fehler %}<span class="etikett rot">{{ omr.fehler }} fehlgeschlagen</span>{% endif %}
+    {% if omr.aktiv %}<span class="etikett">läuft gerade …</span>{% endif %}
+  </p>
+  {% if not omr.programm %}
+    <p class="hinweis">Das Erkennungsprogramm <b>Audiveris</b> ist auf diesem Server nicht installiert – die Stimmen warten,
+      bis es installiert ist (siehe Anleitung).</p>
+  {% elif omr.wartet and not omr.aktiv %}
+    <form method="post" action="{{ url_for('omr_starten') }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>Jetzt erkennen</button>
+    </form>
+    <span class="hinweis">Läuft der Server mit <code>server.py</code>, passiert das automatisch.</span>
+  {% endif %}
+</section>
+
+<section class="karte mail-karte">
   <h3>📧 Direkt vom Drucker per E-Mail</h3>
   {% if mail_an %}
     <p>Scanne am Drucker an <b>{{ mail.mail_benutzer }}</b> – die PDFs landen automatisch unter „Prüfen“.
