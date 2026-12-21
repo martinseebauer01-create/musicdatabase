@@ -108,7 +108,7 @@ Für gescannte Noten zusätzlich [Tesseract](https://github.com/UB-Mannheim/tess
 
 ## Eigener Server mit Linux (empfohlen für einen alten PC)
 
-Getestet für **Ubuntu Server LTS** und **Debian**. Ein alter PC mit 2 GB RAM reicht; eine SSD ist empfehlenswert.
+Für **Ubuntu Server LTS** und **Debian** geschrieben. Ein alter PC mit 2 GB RAM reicht; eine SSD ist empfehlenswert.
 
 **1. Ubuntu Server installieren**
 - Ubuntu Server von <https://ubuntu.com/download/server> mit dem *Raspberry Pi Imager*, *balenaEtcher* oder *Rufus*
