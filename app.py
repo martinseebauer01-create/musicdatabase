@@ -7,6 +7,7 @@ Rollen:
 """
 import csv
 import io
+import unicodedata
 import os
 import re
 import secrets
@@ -24,7 +25,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from pypdf import PdfReader, PdfWriter
 
 from pdf_header import (FAMILIEN_NAMEN, analysiere_sammel_pdf, instrument_familie,
-                        normalisiere_stimme, stimme_schluessel, stimmen_sortierschluessel,
+                        normalisiere_stimme, stimme_schluessel,
                         titel_schluessel)
 
 BASIS = os.path.dirname(os.path.abspath(__file__))
@@ -47,7 +48,7 @@ app = Flask(__name__)
 app.config.update(SECRET_KEY=_geheimschluessel(), MAX_CONTENT_LENGTH=500 * 1024 * 1024,
                   SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
-ROLLEN = {"admin": "Administrator", "archivar": "Archivar", "musikant": "Musikant"}
+ROLLEN = {"admin": "Administrator", "archivar": "Archivar", "kapellmeister": "Kapellmeister", "musikant": "Musikant"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS benutzer(
@@ -55,7 +56,7 @@ CREATE TABLE IF NOT EXISTS benutzer(
   benutzername TEXT UNIQUE NOT NULL COLLATE NOCASE,
   name TEXT,
   passwort TEXT NOT NULL,
-  rolle TEXT NOT NULL CHECK(rolle IN ('admin','archivar','musikant')),
+  rolle TEXT NOT NULL CHECK(rolle IN ('admin','archivar','kapellmeister','musikant')),
   aktiv INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS benutzer_stimmen(
   benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
@@ -98,6 +99,15 @@ CREATE TABLE IF NOT EXISTS stimmen_wahl(
   stimme_name TEXT,
   gewaehlt TEXT DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(benutzer_id, stueck_id));
+CREATE TABLE IF NOT EXISTS instrumente(
+  name TEXT PRIMARY KEY COLLATE NOCASE,
+  position INTEGER NOT NULL DEFAULT 0,
+  suchwoerter TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS stueck_besetzung(
+  stueck_id INTEGER NOT NULL REFERENCES stuecke(id) ON DELETE CASCADE,
+  benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
+  stimme TEXT NOT NULL,
+  PRIMARY KEY(stueck_id, benutzer_id));
 CREATE TABLE IF NOT EXISTS mappe_freigaben(
   mappe_id INTEGER NOT NULL REFERENCES mappen(id) ON DELETE CASCADE,
   benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
@@ -127,14 +137,32 @@ def _db_schliessen(_exc):
 def db_init():
     con = sqlite3.connect(DB_PFAD)
     con.executescript(SCHEMA)
+    # Rolle "kapellmeister" in ältere Datenbanken aufnehmen (CHECK-Bedingung der Tabelle erneuern)
+    sql = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='benutzer'").fetchone()[0]
+    if "kapellmeister" not in sql:
+        con.execute("PRAGMA foreign_keys = OFF")
+        con.executescript(f"""
+            BEGIN;
+            {sql.replace("CREATE TABLE benutzer", "CREATE TABLE benutzer_neu", 1).replace("'archivar','musikant'", "'archivar','kapellmeister','musikant'")};
+            INSERT INTO benutzer_neu SELECT * FROM benutzer;
+            DROP TABLE benutzer;
+            ALTER TABLE benutzer_neu RENAME TO benutzer;
+            COMMIT;""")
+        con.execute("PRAGMA foreign_keys = ON")
     # Erweiterungen älterer Datenbanken: Herkunft aus Sammel-PDFs
     spalten = {r[1] for r in con.execute("PRAGMA table_info(stimmen)")}
     if "quelldatei" not in spalten:
         con.execute("ALTER TABLE stimmen ADD COLUMN quelldatei TEXT")   # ungeteilte Original-PDF
     if "seiten" not in spalten:
         con.execute("ALTER TABLE stimmen ADD COLUMN seiten TEXT")       # z.B. "3-4"
+    if "sortierung" not in {r[1] for r in con.execute("PRAGMA table_info(mappen)")}:
+        con.execute("ALTER TABLE mappen ADD COLUMN sortierung TEXT DEFAULT 'alphabet'")  # oder 'eigene'
     if "stimme" not in {r[1] for r in con.execute("PRAGMA table_info(mappe_freigaben)")}:
         con.execute("ALTER TABLE mappe_freigaben ADD COLUMN stimme TEXT")   # z.B. "1. Posaune"
+    # Instrumentenliste (vom Admin änderbar) mit der eingebauten Partiturordnung füllen
+    if not con.execute("SELECT 1 FROM instrumente LIMIT 1").fetchone():
+        con.executemany("INSERT INTO instrumente(name, position) VALUES(?,?)",
+                        [(n, (i + 1) * 10) for i, n in enumerate(FAMILIEN_NAMEN)])
     # Frühere feste Stimmen-Zuordnungen der Musikanten in Instrument-Tags umwandeln
     if not con.execute("SELECT 1 FROM benutzer_instrumente LIMIT 1").fetchone():
         for uid, stimme in con.execute("SELECT benutzer_id, stimme FROM benutzer_stimmen").fetchall():
@@ -178,6 +206,15 @@ class Benutzer(UserMixin):
     def ist_archivar(self):
         return self.rolle in ("admin", "archivar")
 
+    @property
+    def ist_kapellmeister(self):
+        return self.rolle == "kapellmeister"
+
+    @property
+    def sieht_alle_stimmen(self):
+        """Archivar und Kapellmeister dürfen alle Stimmen sehen."""
+        return self.rolle in ("admin", "archivar", "kapellmeister")
+
     def instrumente(self):
         return benutzer_instrumente(self.id)
 
@@ -202,6 +239,7 @@ def rolle(*rollen):
 
 archivar_noetig = rolle("admin", "archivar")
 admin_noetig = rolle("admin")
+kapellmeister_noetig = rolle("admin", "archivar", "kapellmeister")
 
 
 def csrf_token():
@@ -377,14 +415,73 @@ def stimme_speichern(stimme_id, titel, komponist, arrangeur, stimme):
     leere_stuecke_entfernen()
 
 
+def _instrumente_laden():
+    if "instrumente" not in g:
+        rows = alle("SELECT * FROM instrumente ORDER BY position, name")
+        namen = [r["name"] for r in rows]
+        # eigene Instrumente (nicht eingebaut) und Suchwörter: längste Wörter zuerst prüfen
+        suche = []
+        for r in rows:
+            woerter = [w.strip() for w in (r["suchwoerter"] or "").split(",") if w.strip()]
+            if r["name"] not in FAMILIEN_NAMEN:
+                woerter.append(r["name"])
+            suche += [(w.casefold(), r["name"]) for w in woerter]
+        suche.sort(key=lambda x: -len(x[0]))
+        g.instrumente = (namen, suche)
+    return g.instrumente
+
+
+def instrument_liste():
+    """Alle Instrumente in Partiturordnung (vom Admin verwaltet)."""
+    return _instrumente_laden()[0]
+
+
+def familie(stimme):
+    """Instrument einer Stimme: "2. Posaune in C" -> "Posaune"; "" wenn unbekannt."""
+    if not stimme:
+        return ""
+    namen, suche = _instrumente_laden()
+    text = stimme.casefold()
+    for wort, name in suche:
+        if re.search(r"(?<!\w)" + re.escape(wort), text):
+            return name
+    f = instrument_familie(stimme)
+    return f if f in namen else ""
+
+
+def eigene_stimme(*texte):
+    """Erkennt eigene Instrumente des Admins (z.B. "Steirische Harmonika") im Kopftext oder
+    Dateinamen, die die eingebaute Erkennung nicht kennt. "2. Steirische Harmonika" -> mit Nummer."""
+    _namen, suche = _instrumente_laden()
+    for text in texte:
+        t = (text or "").casefold()
+        for wort, name in suche:
+            m = re.search(r"(?:(\d)\s*\.?\s*)?(?<!\w)" + re.escape(wort), t)
+            if m:
+                return f"{m.group(1)}. {name}" if m.group(1) else name
+    return ""
+
+
+def sortierschluessel(stimme):
+    """Partiturordnung der Instrumente, dann 1., 2., 3. …, dann Tonart/Zusatz."""
+    namen = instrument_liste()
+    f = familie(stimme)
+    rang = namen.index(f) if f in namen else len(namen)
+    return (0 if stimme else 1, rang, _nummer(stimme), (stimme or "").casefold())
+
+
+def ist_partitur(stimme):
+    return familie(stimme) == "Direktion" or "partitur" in (stimme or "").casefold()
+
+
 def bekannte_stimmen():
     namen = {r["stimme"] for r in alle("SELECT DISTINCT stimme FROM stimmen WHERE stimme<>''")}
-    return sorted(namen, key=stimmen_sortierschluessel)
+    return sorted(namen, key=sortierschluessel)
 
 
 def sortiert(stimmen):
     """Stimmen in fester Partiturordnung: Flöte, Klarinette, Saxophon, … und darin 1., 2., 3."""
-    return sorted(stimmen, key=lambda r: stimmen_sortierschluessel(r["stimme"]))
+    return sorted(stimmen, key=lambda r: sortierschluessel(r["stimme"]))
 
 
 def stimmen_je_stueck(sql, *args):
@@ -399,12 +496,13 @@ def doppelte_stimmen(stueck_id):
     zaehler = {}
     for r in alle("SELECT stimme FROM stimmen WHERE stueck_id=? AND stimme<>''", stueck_id):
         zaehler.setdefault(stimme_schluessel(r["stimme"]), []).append(r["stimme"])
-    return sorted((v[0] for v in zaehler.values() if len(v) > 1), key=stimmen_sortierschluessel)
+    return sorted((v[0] for v in zaehler.values() if len(v) > 1), key=sortierschluessel)
 
 
 def benutzer_instrumente(uid):
     tags = [r["instrument"] for r in alle("SELECT instrument FROM benutzer_instrumente WHERE benutzer_id=?", uid)]
-    return sorted(tags, key=lambda t: FAMILIEN_NAMEN.index(t) if t in FAMILIEN_NAMEN else len(FAMILIEN_NAMEN))
+    namen = instrument_liste()
+    return sorted(tags, key=lambda t: namen.index(t) if t in namen else len(namen))
 
 
 def _nummer(stimme):
@@ -414,21 +512,54 @@ def _nummer(stimme):
 
 def passt_zu(stimme, vorgabe):
     """Passt eine konkrete Stimme ("1. Posaune in C") zur Vorgabe ("1. Posaune")?"""
-    return (instrument_familie(stimme) == instrument_familie(vorgabe)
+    return (familie(stimme) == familie(vorgabe)
             and _nummer(stimme) == _nummer(vorgabe))
 
 
-def vorgabe_fuer(uid, stueck_id):
-    """Vom Archivar in einer freigegebenen Mappe zugewiesene Stimme (neueste Mappe zuerst)."""
-    r = eins("""SELECT f.stimme FROM mappe_freigaben f JOIN mappe_stuecke ms ON ms.mappe_id=f.mappe_id
-                WHERE f.benutzer_id=? AND ms.stueck_id=? AND COALESCE(f.stimme,'')<>''
-                ORDER BY f.mappe_id DESC LIMIT 1""", uid, stueck_id)
+def vorgabe_fuer(uid, stueck_id, mappe_id=None):
+    """Vom Archivar festgelegte Stimme: erst die für dieses Stück eingetragene
+    (z.B. Starparade -> 1. Posaune), sonst die Standard-Stimme der Mappe."""
+    r = eins("SELECT stimme FROM stueck_besetzung WHERE benutzer_id=? AND stueck_id=?", uid, stueck_id)
+    if r:
+        return r["stimme"]
+    if mappe_id:
+        r = eins("SELECT stimme FROM mappe_freigaben WHERE benutzer_id=? AND mappe_id=? AND COALESCE(stimme,'')<>''",
+                 uid, mappe_id)
+    else:
+        r = eins("""SELECT f.stimme FROM mappe_freigaben f JOIN mappe_stuecke ms ON ms.mappe_id=f.mappe_id
+                    WHERE f.benutzer_id=? AND ms.stueck_id=? AND COALESCE(f.stimme,'')<>''
+                    ORDER BY f.mappe_id DESC LIMIT 1""", uid, stueck_id)
     return r["stimme"] if r else None
+
+
+def _treffer(kandidaten, vorgabe):
+    if not vorgabe:
+        return None
+    for liste in ([k for k in kandidaten if stimme_schluessel(k["stimme"]) == stimme_schluessel(vorgabe)],
+                  [k for k in kandidaten if passt_zu(k["stimme"], vorgabe)],
+                  [k for k in kandidaten if familie(k["stimme"]) == familie(vorgabe)]):
+        if liste:
+            return liste[0]
+    return None
+
+
+def kandidaten_fuer(uid, stueck_id, instrumente=None):
+    tags = set(instrumente if instrumente is not None else benutzer_instrumente(uid))
+    return sortiert([r for r in alle("SELECT * FROM stimmen WHERE stueck_id=?", stueck_id)
+                     if r["stimme"] and familie(r["stimme"]) in tags])
+
+
+def festgelegte_stimme(uid, stueck_id, mappe_id=None, instrumente=None, kandidaten=None):
+    """Die vom Archivar vorgesehene Stimme (für Ansicht und Druck), sonst die erste passende."""
+    kandidaten = kandidaten if kandidaten is not None else kandidaten_fuer(uid, stueck_id, instrumente)
+    if not kandidaten:
+        return None
+    return _treffer(kandidaten, vorgabe_fuer(uid, stueck_id, mappe_id)) or kandidaten[0]
 
 
 def vorgabe_optionen(tags, mappe_id):
     """Mögliche Zuweisungen für einen Musikanten: Instrument + Nummer, z.B. "1. Posaune", "2. Tenorhorn"."""
-    vorhanden = {(instrument_familie(r["stimme"]), _nummer(r["stimme"])) for r in alle(
+    vorhanden = {(familie(r["stimme"]), _nummer(r["stimme"])) for r in alle(
         """SELECT s.stimme FROM stimmen s JOIN mappe_stuecke ms ON ms.stueck_id=s.stueck_id
            WHERE ms.mappe_id=? AND s.stimme<>''""", mappe_id)}
     optionen = []
@@ -438,13 +569,11 @@ def vorgabe_optionen(tags, mappe_id):
     return optionen
 
 
-def musikant_auswahl(uid, stueck_id, instrumente=None):
-    """(kandidaten, gewaehlt): alle Stimmen des Stücks zu den Instrument-Tags des Musikanten
-    und die Stimme, die ihm angezeigt wird – seine gespeicherte Wahl für dieses Stück,
-    sonst dieselbe Stimme wie bei seiner letzten Wahl (z.B. wieder "2. Posaune in C")."""
-    tags = set(instrumente if instrumente is not None else benutzer_instrumente(uid))
-    kandidaten = sortiert([r for r in alle("SELECT * FROM stimmen WHERE stueck_id=?", stueck_id)
-                           if r["stimme"] and instrument_familie(r["stimme"]) in tags])
+def musikant_auswahl(uid, stueck_id, instrumente=None, mappe_id=None):
+    """(kandidaten, gewaehlt): alle Stimmen des Stücks zu den Instrumenten des Musikanten und die
+    Stimme, die ihm angezeigt wird: seine eigene Wahl für dieses Stück, sonst die vom Archivar
+    festgelegte (Stück > Mappe), sonst dieselbe Stimme wie bei seiner letzten Wahl."""
+    kandidaten = kandidaten_fuer(uid, stueck_id, instrumente)
     if not kandidaten:
         return [], None
     wahl = eins("SELECT * FROM stimmen_wahl WHERE benutzer_id=? AND stueck_id=?", uid, stueck_id)
@@ -455,37 +584,42 @@ def musikant_auswahl(uid, stueck_id, instrumente=None):
         for k in kandidaten:
             if stimme_schluessel(k["stimme"]) == stimme_schluessel(wahl["stimme_name"]):
                 return kandidaten, k
-    vorgabe = vorgabe_fuer(uid, stueck_id)
-    if vorgabe:
-        treffer = [k for k in kandidaten if passt_zu(k["stimme"], vorgabe)] or \
-                  [k for k in kandidaten if instrument_familie(k["stimme"]) == instrument_familie(vorgabe)]
-        if treffer:
-            return kandidaten, treffer[0]
+    treffer = _treffer(kandidaten, vorgabe_fuer(uid, stueck_id, mappe_id))
+    if treffer:
+        return kandidaten, treffer
     letzte = eins("SELECT stimme_name FROM stimmen_wahl WHERE benutzer_id=? ORDER BY gewaehlt DESC, rowid DESC LIMIT 1", uid)
     if letzte and letzte["stimme_name"]:
-        for k in kandidaten:
-            if stimme_schluessel(k["stimme"]) == stimme_schluessel(letzte["stimme_name"]):
-                return kandidaten, k
-        familie, nr = instrument_familie(letzte["stimme_name"]), _nummer(letzte["stimme_name"])
-        for k in kandidaten:
-            if instrument_familie(k["stimme"]) == familie and _nummer(k["stimme"]) == nr:
-                return kandidaten, k
+        treffer = _treffer([k for k in kandidaten if familie(k["stimme"]) == familie(letzte["stimme_name"])],
+                           letzte["stimme_name"])
+        if treffer and passt_zu(treffer["stimme"], letzte["stimme_name"]):
+            return kandidaten, treffer
     return kandidaten, kandidaten[0]
 
 
+def alphabetisch(text):
+    """Sortierschlüssel nach deutschem Alphabet (Ä wie A, ß wie ss, Groß/klein egal)."""
+    t = unicodedata.normalize("NFKD", text or "").casefold().replace("ß", "ss")
+    return "".join(ch for ch in t if not unicodedata.combining(ch))
+
+
 def mappe_stuecke(mappe_id):
-    return alle("""SELECT st.*, ms.position FROM mappe_stuecke ms JOIN stuecke st ON st.id=ms.stueck_id
-                   WHERE ms.mappe_id=? ORDER BY ms.position, st.titel""", mappe_id)
+    """Stücke einer Mappe – standardmäßig alphabetisch, sonst in der eigenen Reihenfolge."""
+    stuecke = alle("""SELECT st.*, ms.position FROM mappe_stuecke ms JOIN stuecke st ON st.id=ms.stueck_id
+                      WHERE ms.mappe_id=? ORDER BY ms.position""", mappe_id)
+    m = eins("SELECT sortierung FROM mappen WHERE id=?", mappe_id)
+    if not m or m["sortierung"] != "eigene":
+        stuecke = sorted(stuecke, key=lambda st: alphabetisch(st["titel"]))
+    return stuecke
 
 
 def musikant_stimmen_in_mappe(benutzer, mappe_id):
     """[(stueck, kandidaten, gewaehlt)] in der Reihenfolge der Mappe."""
     tags = benutzer.instrumente()
-    return [(st, *musikant_auswahl(benutzer.id, st["id"], tags)) for st in mappe_stuecke(mappe_id)]
+    return [(st, *musikant_auswahl(benutzer.id, st["id"], tags, mappe_id)) for st in mappe_stuecke(mappe_id)]
 
 
 def musikant_darf(stimme_row):
-    if instrument_familie(stimme_row["stimme"]) not in set(current_user.instrumente()):
+    if familie(stimme_row["stimme"]) not in set(current_user.instrumente()):
         return False
     return eins("""SELECT 1 FROM mappe_freigaben f JOIN mappe_stuecke ms ON ms.mappe_id=f.mappe_id
                    WHERE f.benutzer_id=? AND ms.stueck_id=?""", current_user.id, stimme_row["stueck_id"]) is not None
@@ -535,6 +669,8 @@ def einlesen():
                     fehler.append(f"{f.filename}: Datei ist keine gültige PDF")
                     continue
             info, teile = analysiere_sammel_pdf(pfad, f.filename)
+            if not info["stimme"] and len(teile) <= 1:
+                info["stimme"] = eigene_stimme(info["rohtext"], os.path.splitext(f.filename)[0])
             titel = info["titel"] or os.path.splitext(f.filename)[0]
             sid = stueck_finden_oder_anlegen(titel, info["komponist"], info["arrangeur"])
             betroffen.add(sid)
@@ -580,7 +716,7 @@ def pruefen():
         for sid in request.form.getlist("ids", type=int):
             if not request.form.get(f"ok_{sid}"):
                 continue
-            wahl = request.form.get(f"doppelt_{sid}", "beide")
+            wahl = request.form.get(f"doppelt_{sid}", "alt")
             alte = [int(x) for x in request.form.get(f"doppelt_ids_{sid}", "").split(",") if x.isdigit()]
             if alte and wahl == "alt":                      # neue Fassung verwerfen
                 weg.append(sid)
@@ -664,7 +800,10 @@ def stimme_pdf(sid):
     row = eins("SELECT s.*, st.titel FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id WHERE s.id=?", sid)
     if not row:
         abort(404)
-    if not current_user.ist_archivar and not musikant_darf(row):
+    if current_user.ist_kapellmeister:
+        if not eins("SELECT 1 FROM mappe_stuecke WHERE stueck_id=?", row["stueck_id"]):
+            abort(403)          # Kapellmeister: alle Stimmen der Stücke in Mappen
+    elif not current_user.ist_archivar and not musikant_darf(row):
         abort(403)
     name = dateiname_sicher(f"{row['titel']} - {row['stimme'] or 'Stimme'}") + ".pdf"
     return send_file(os.path.join(PDF_ORDNER, row["datei"]), mimetype="application/pdf",
@@ -780,12 +919,14 @@ def stueck(stid):
 
 
 @app.route("/stueck/<int:stid>/alle.pdf")
-@archivar_noetig
+@kapellmeister_noetig
 def stueck_gesamt_pdf(stid):
     """Alle Stimmen eines Stücks in fester Reihenfolge als eine PDF."""
     st = eins("SELECT * FROM stuecke WHERE id=?", stid)
     if not st:
         abort(404)
+    if current_user.ist_kapellmeister and not eins("SELECT 1 FROM mappe_stuecke WHERE stueck_id=?", stid):
+        abort(403)
     writer = PdfWriter()
     for s in sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", stid)):
         writer.append(os.path.join(PDF_ORDNER, s["datei"]), outline_item=s["stimme"] or "Stimme")
@@ -887,8 +1028,13 @@ def mappe(mid):
             flash("Freigaben und Stimmen gespeichert.", "ok")
         elif aktion == "umbenennen":
             name = request.form.get("name", "").strip() or m["name"]
-            db().execute("UPDATE mappen SET name=?, beschreibung=? WHERE id=?",
-                         (name, request.form.get("beschreibung", "").strip(), mid))
+            sortierung = "eigene" if request.form.get("sortierung") == "eigene" else "alphabet"
+            if sortierung == "eigene" and m["sortierung"] != "eigene":
+                # eigene Reihenfolge startet mit der bisherigen alphabetischen
+                for p, st in enumerate(mappe_stuecke(mid), 1):
+                    db().execute("UPDATE mappe_stuecke SET position=? WHERE mappe_id=? AND stueck_id=?", (p, mid, st["id"]))
+            db().execute("UPDATE mappen SET name=?, beschreibung=?, sortierung=? WHERE id=?",
+                         (name, request.form.get("beschreibung", "").strip(), sortierung, mid))
         elif aktion == "loeschen":
             db().execute("DELETE FROM mappen WHERE id=?", (mid,))
             db().commit()
@@ -908,7 +1054,7 @@ def mappe(mid):
     for b in alle("SELECT * FROM benutzer WHERE rolle='musikant' AND aktiv=1 ORDER BY name, benutzername"):
         tags = benutzer_instrumente(b["id"])
         fehlend = [st["titel"] for st in stuecke
-                   if not any(instrument_familie(s["stimme"]) in tags for s in stimmen.get(st["id"], []))]
+                   if not any(familie(s["stimme"]) in tags for s in stimmen.get(st["id"], []))]
         musikanten.append({"b": b, "instrumente": tags, "fehlend": fehlend,
                            "optionen": vorgabe_optionen(tags, mid)})
     return render_template("mappe.html", m=m, stuecke=stuecke, stimmen=stimmen, verfuegbar=verfuegbar,
@@ -923,7 +1069,7 @@ def mappe_zip(mid):
         abort(404)
     puffer = io.BytesIO()
     with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
-        if current_user.ist_archivar:
+        if current_user.sieht_alle_stimmen:
             for nr, st in enumerate(mappe_stuecke(mid), 1):
                 for s in sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", st["id"])):
                     ordner = dateiname_sicher(s["stimme"] or "Ohne Stimme")
@@ -941,6 +1087,131 @@ def mappe_zip(mid):
                      download_name=dateiname_sicher(m["name"]) + ".zip")
 
 
+def mappe_musikanten(mid):
+    """Für die Mappe freigegebene, aktive Musikanten mit Instrumenten und Standard-Stimme."""
+    return alle("""SELECT b.*, f.stimme AS standard FROM benutzer b JOIN mappe_freigaben f ON f.benutzer_id=b.id
+                   WHERE f.mappe_id=? AND b.rolle='musikant' AND b.aktiv=1
+                   ORDER BY b.name COLLATE NOCASE, b.benutzername""", mid)
+
+
+@app.route("/mappe/<int:mid>/besetzung", methods=["GET", "POST"])
+@archivar_noetig
+def besetzung(mid):
+    """Wer spielt welche Stimme – Standard der Mappe und Abweichungen je Stück."""
+    m = eins("SELECT * FROM mappen WHERE id=?", mid)
+    if not m:
+        abort(404)
+    stuecke = mappe_stuecke(mid)
+    leute = mappe_musikanten(mid)
+    if request.method == "POST":
+        geaendert = 0
+        for b in leute:
+            standard = request.form.get(f"standard_{b['id']}", "").strip()
+            if standard != (b["standard"] or ""):
+                db().execute("UPDATE mappe_freigaben SET stimme=? WHERE mappe_id=? AND benutzer_id=?",
+                             (standard or None, mid, b["id"]))
+                db().execute("""DELETE FROM stimmen_wahl WHERE benutzer_id=? AND stueck_id IN
+                                (SELECT stueck_id FROM mappe_stuecke WHERE mappe_id=?)""", (b["id"], mid))
+                geaendert += 1
+            for st in stuecke:
+                feld = f"s_{st['id']}_{b['id']}"
+                if feld not in request.form:
+                    continue
+                neu = request.form.get(feld, "").strip()
+                alt = eins("SELECT stimme FROM stueck_besetzung WHERE stueck_id=? AND benutzer_id=?", st["id"], b["id"])
+                if neu == (alt["stimme"] if alt else ""):
+                    continue
+                if neu:
+                    db().execute("INSERT OR REPLACE INTO stueck_besetzung(stueck_id, benutzer_id, stimme) VALUES(?,?,?)",
+                                 (st["id"], b["id"], neu))
+                else:
+                    db().execute("DELETE FROM stueck_besetzung WHERE stueck_id=? AND benutzer_id=?", (st["id"], b["id"]))
+                # die neue Festlegung gilt – eine frühere eigene Wahl des Musikanten verwerfen
+                db().execute("DELETE FROM stimmen_wahl WHERE benutzer_id=? AND stueck_id=?", (b["id"], st["id"]))
+                geaendert += 1
+        db().commit()
+        flash(f"Besetzung gespeichert ({geaendert} Änderung(en)).", "ok")
+        return redirect(url_for("besetzung", mid=mid))
+
+    zeilen = []
+    for b in leute:
+        tags = benutzer_instrumente(b["id"])
+        zellen = []
+        for st in stuecke:
+            kandidaten = kandidaten_fuer(b["id"], st["id"], tags)
+            eigen = eins("SELECT stimme FROM stueck_besetzung WHERE stueck_id=? AND benutzer_id=?", st["id"], b["id"])
+            ohne = _treffer(kandidaten, b["standard"]) or (kandidaten[0] if kandidaten else None)
+            zellen.append({"st": st, "kandidaten": kandidaten, "eigen": eigen["stimme"] if eigen else "",
+                           "standard": ohne["stimme"] if ohne else ""})
+        zeilen.append({"b": b, "tags": tags, "optionen": vorgabe_optionen(tags, mid), "zellen": zellen})
+    return render_template("besetzung.html", m=m, stuecke=stuecke, zeilen=zeilen)
+
+
+def druck_teile(mid, uid, tags=None):
+    """[(stueck, stimme)] – die festgelegte Stimme eines Musikanten für jedes Stück der Mappe."""
+    tags = tags if tags is not None else benutzer_instrumente(uid)
+    return [(st, festgelegte_stimme(uid, st["id"], mid, tags)) for st in mappe_stuecke(mid)]
+
+
+def druck_pdf(mid, leute):
+    writer = PdfWriter()
+    for b in leute:
+        oben = None
+        for st, s in druck_teile(mid, b["id"]):
+            if not s:
+                continue
+            start = len(writer.pages)
+            writer.append(os.path.join(PDF_ORDNER, s["datei"]), import_outline=False)
+            if oben is None:
+                oben = writer.add_outline_item(b["name"] or b["benutzername"], start)
+            writer.add_outline_item(f"{st['titel']} – {s['stimme']}", start, parent=oben)
+    puffer = io.BytesIO()
+    if writer.pages:
+        writer.write(puffer)
+    puffer.seek(0)
+    return puffer
+
+
+@app.route("/mappe/<int:mid>/druck")
+@archivar_noetig
+def mappe_druck(mid):
+    """Druck für die physische Mappe: je Musikant seine festgelegten Stimmen in einer PDF."""
+    m = eins("SELECT * FROM mappen WHERE id=?", mid)
+    if not m:
+        abort(404)
+    leute = mappe_musikanten(mid)
+    uid = request.args.get("benutzer", type=int)
+    art = request.args.get("art", "")
+    if uid:
+        leute = [b for b in leute if b["id"] == uid]
+        if not leute:
+            abort(404)
+    if art == "zip":
+        puffer = io.BytesIO()
+        with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
+            for b in leute:
+                pdf = druck_pdf(mid, [b])
+                if pdf.getbuffer().nbytes:
+                    z.writestr(dateiname_sicher(f"{m['name']} - {b['name'] or b['benutzername']}") + ".pdf", pdf.read())
+        puffer.seek(0)
+        return send_file(puffer, mimetype="application/zip", as_attachment=True,
+                         download_name=dateiname_sicher(m["name"]) + " - Druck.zip")
+    if art == "pdf":
+        pdf = druck_pdf(mid, leute)
+        if not pdf.getbuffer().nbytes:
+            flash("Keine Stimmen zum Drucken gefunden.", "fehler")
+            return redirect(url_for("mappe_druck", mid=mid))
+        name = m["name"] + (" - " + (leute[0]["name"] or leute[0]["benutzername"]) if uid else " - alle Musikanten")
+        return send_file(pdf, mimetype="application/pdf", as_attachment=bool(request.args.get("download")),
+                         download_name=dateiname_sicher(name) + ".pdf")
+    uebersicht = []
+    for b in leute:
+        teile = druck_teile(mid, b["id"])
+        uebersicht.append({"b": b, "teile": teile,
+                           "seiten": sum(seitenzahl(s["datei"]) for _, s in teile if s)})
+    return render_template("druck.html", m=m, uebersicht=uebersicht)
+
+
 # --------------------------------------------------------------------------- Musikanten & Benutzer
 
 @app.route("/musikanten", methods=["GET", "POST"])
@@ -949,7 +1220,7 @@ def musikanten():
     if request.method == "POST":
         uid = request.form.get("benutzer_id", type=int)
         if eins("SELECT 1 FROM benutzer WHERE id=? AND rolle='musikant'", uid):
-            tags = [t for t in request.form.getlist("instrumente") if t in FAMILIEN_NAMEN]
+            tags = [t for t in request.form.getlist("instrumente") if t in instrument_liste()]
             db().execute("DELETE FROM benutzer_instrumente WHERE benutzer_id=?", (uid,))
             for t in tags:
                 db().execute("INSERT OR IGNORE INTO benutzer_instrumente(benutzer_id, instrument) VALUES(?,?)", (uid, t))
@@ -958,8 +1229,57 @@ def musikanten():
         return redirect(url_for("musikanten") + f"#m{uid}")
     liste = [{"b": b, "instrumente": set(benutzer_instrumente(b["id"]))}
              for b in alle("SELECT * FROM benutzer WHERE rolle='musikant' ORDER BY name, benutzername")]
-    vorhanden = {instrument_familie(r["stimme"]) for r in alle("SELECT DISTINCT stimme FROM stimmen")}
-    return render_template("musikanten.html", liste=liste, familien=FAMILIEN_NAMEN, vorhanden=vorhanden)
+    vorhanden = {familie(r["stimme"]) for r in alle("SELECT DISTINCT stimme FROM stimmen")}
+    return render_template("musikanten.html", liste=liste, familien=instrument_liste(), vorhanden=vorhanden)
+
+
+@app.route("/instrumente", methods=["GET", "POST"])
+@admin_noetig
+def instrumente():
+    if request.method == "POST":
+        aktion = request.form.get("aktion")
+        name = request.form.get("name", "").strip()
+        namen = instrument_liste()
+        if aktion == "hinzufuegen":
+            if not name:
+                flash("Bitte einen Namen angeben.", "fehler")
+            elif name.casefold() in {n.casefold() for n in namen}:
+                flash(f"„{name}“ gibt es schon.", "fehler")
+            else:
+                nach = request.form.get("nach", "")
+                pos = (eins("SELECT position FROM instrumente WHERE name=?", nach)["position"] + 1 if nach in namen
+                       else eins("SELECT COALESCE(MAX(position),0)+10 p FROM instrumente")["p"])
+                db().execute("UPDATE instrumente SET position=position+1 WHERE position>=?", (pos,))
+                db().execute("INSERT INTO instrumente(name, position, suchwoerter) VALUES(?,?,?)",
+                             (name, pos, request.form.get("suchwoerter", "").strip()))
+                flash(f"Instrument „{name}“ hinzugefügt.", "ok")
+        elif aktion == "speichern" and name in namen:
+            db().execute("UPDATE instrumente SET suchwoerter=? WHERE name=?",
+                         (request.form.get("suchwoerter", "").strip(), name))
+            flash(f"„{name}“ gespeichert.", "ok")
+        elif aktion == "loeschen" and name in namen:
+            n = eins("SELECT COUNT(*) n FROM benutzer_instrumente WHERE instrument=?", name)["n"]
+            db().execute("DELETE FROM benutzer_instrumente WHERE instrument=?", (name,))
+            db().execute("DELETE FROM instrumente WHERE name=?", (name,))
+            flash(f"Instrument „{name}“ gelöscht" + (f" (bei {n} Musikant(en) entfernt)." if n else "."), "ok")
+        elif aktion in ("hoch", "runter") and name in namen:
+            i = namen.index(name)
+            j = i - 1 if aktion == "hoch" else i + 1
+            if 0 <= j < len(namen):
+                namen[i], namen[j] = namen[j], namen[i]
+            for p, n in enumerate(namen, 1):
+                db().execute("UPDATE instrumente SET position=? WHERE name=?", (p * 10, n))
+        db().commit()
+        return redirect(url_for("instrumente"))
+    rows = alle("SELECT * FROM instrumente ORDER BY position, name")
+    nutzung = {r["instrument"]: r["n"] for r in alle(
+        "SELECT instrument, COUNT(*) n FROM benutzer_instrumente GROUP BY instrument")}
+    stimmen_je = {}
+    for r in alle("SELECT stimme FROM stimmen WHERE stimme<>''"):
+        f = familie(r["stimme"])
+        stimmen_je[f] = stimmen_je.get(f, 0) + 1
+    return render_template("instrumente.html", liste=rows, nutzung=nutzung, stimmen_je=stimmen_je,
+                           eingebaut=set(FAMILIEN_NAMEN))
 
 
 @app.route("/benutzer", methods=["GET", "POST"])
@@ -1022,6 +1342,16 @@ def benutzer_aendern(uid):
 @app.route("/meine-noten")
 @login_required
 def meine_noten():
+    if current_user.ist_kapellmeister:
+        mappen = []
+        for m in alle("SELECT * FROM mappen ORDER BY name COLLATE NOCASE"):
+            stuecke = []
+            for st in mappe_stuecke(m["id"]):
+                stimmen = sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", st["id"]))
+                stuecke.append({"st": st, "stimmen": stimmen,
+                                "partitur": [s for s in stimmen if ist_partitur(s["stimme"])]})
+            mappen.append((m, stuecke))
+        return render_template("kapellmeister.html", mappen=mappen)
     liste = []
     for m in alle("""SELECT m.*, f.stimme AS zugewiesen FROM mappen m JOIN mappe_freigaben f ON f.mappe_id=m.id
                      WHERE f.benutzer_id=? ORDER BY m.name COLLATE NOCASE""", current_user.id):

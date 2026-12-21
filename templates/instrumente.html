@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titel %}Instrumente{% endblock %}
+{% block inhalt %}
+<h1>Instrumente</h1>
+<p class="hinweis">Diese Liste bestimmt, welche Instrumente man Musikanten geben kann, und die feste Reihenfolge der Stimmen
+  (Partiturordnung) überall in der App. Mit ↑ ↓ änderst du die Reihenfolge.
+  <b>Suchwörter</b> (kommagetrennt) helfen, Stimmen einem Instrument zuzuordnen, z.B. „Harmonika, Ziehharmonika“.
+  Eigene Instrumente erkennt die App beim Einlesen am Namen oder an den Suchwörtern in Kopfzeile oder Dateiname (z.B. „2. Steirische Harmonika“); sonst die Stimme beim Prüfen eintragen.</p>
+
+<form method="post" class="karte">
+  <h3>Instrument hinzufügen</h3>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="hinzufuegen">
+  <div class="formzeile">
+    <label>Name <input name="name" required placeholder="z.B. Steirische Harmonika"></label>
+    <label>Suchwörter <input name="suchwoerter" placeholder="z.B. Harmonika, Ziehharmonika"></label>
+    <label>Einreihen nach
+      <select name="nach"><option value="">(am Ende)</option>{% for r in liste %}<option>{{ r.name }}</option>{% endfor %}</select></label>
+  </div>
+  <button class="primaer">Hinzufügen</button>
+</form>
+
+<div class="tabelle-rahmen">
+<table class="instrumente-tabelle">
+  <thead><tr><th>#</th><th>Instrument</th><th>Suchwörter</th><th>Musikanten</th><th>Stimmen</th><th></th></tr></thead>
+  <tbody>
+  {% for r in liste %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td><b>{{ r.name }}</b>{% if r.name not in eingebaut %} <span class="etikett">eigenes</span>{% endif %}</td>
+      <td>
+        <form method="post" class="inline suchwort-form">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="speichern">
+          <input type="hidden" name="name" value="{{ r.name }}">
+          <input name="suchwoerter" value="{{ r.suchwoerter or '' }}" aria-label="Suchwörter für {{ r.name }}">
+          <button class="link">speichern</button>
+        </form>
+      </td>
+      <td>{{ nutzung.get(r.name, 0) or '' }}</td>
+      <td>{{ stimmen_je.get(r.name, 0) or '' }}</td>
+      <td class="aktionen">
+        {% for aktion, text in [('hoch', '↑'), ('runter', '↓')] %}
+          {% if not (aktion == 'hoch' and loop.first) %}
+          <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <input type="hidden" name="aktion" value="{{ aktion }}"><input type="hidden" name="name" value="{{ r.name }}">
+            <button class="link" title="{{ 'nach oben' if aktion == 'hoch' else 'nach unten' }}">{{ text }}</button></form>
+          {% endif %}
+        {% endfor %}
+        <form method="post" class="inline" onsubmit="return confirm('Instrument „{{ r.name }}“ löschen? Es wird auch bei allen Musikanten entfernt.')">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="loeschen">
+          <input type="hidden" name="name" value="{{ r.name }}"><button class="link gefahr">Löschen</button></form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

@@ -50,9 +50,9 @@
             <b>{{ e.stimme }}</b> gibt es in „{{ e.titel }}“ schon
             ({{ alt.originalname }}{% if alt.hochgeladen %}, eingelesen {{ alt.hochgeladen[:10] }}{% endif %}{% if doppelt[e.id]|length > 1 %}, {{ doppelt[e.id]|length }}×{% endif %}).
             <span class="doppelt-wahl">
-              <label><input type="radio" name="doppelt_{{ e.id }}" value="alt"> alte behalten</label>
+              <label><input type="radio" name="doppelt_{{ e.id }}" value="alt" checked> alte behalten</label>
               <label><input type="radio" name="doppelt_{{ e.id }}" value="neu"> neue behalten</label>
-              <label><input type="radio" name="doppelt_{{ e.id }}" value="beide" checked> beide behalten</label>
+              <label><input type="radio" name="doppelt_{{ e.id }}" value="beide"> beide behalten</label>
             </span>
           </div>
           <details class="vergleich-auf">

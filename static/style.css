@@ -170,3 +170,23 @@ table.pruef .doppelt-wahl label > input { display: inline; width: auto; margin: 
 .vergleich figcaption { font-size: .85rem; color: #666; margin-bottom: .2rem; }
 .vergleich iframe { width: 100%; height: 520px; border: 1px solid #ccc; background: #fff; }
 @media (max-width: 800px) { .vergleich { grid-template-columns: 1fr; } }
+
+/* Instrumente */
+.formzeile { display: flex; flex-wrap: wrap; gap: .8rem; }
+.formzeile > label { flex: 1 1 14rem; }
+.instrumente-tabelle td { vertical-align: middle; }
+.suchwort-form { display: flex; gap: .4rem; align-items: center; }
+.suchwort-form input { min-width: 12rem; margin: 0; }
+
+/* Besetzung */
+.besetzung-rahmen { overflow-x: auto; }
+table.besetzung { border-collapse: separate; border-spacing: 0; }
+table.besetzung th, table.besetzung td { white-space: nowrap; padding: .35rem .5rem; vertical-align: middle; }
+table.besetzung thead th { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+table.besetzung .fest { position: sticky; left: 0; background: #fff; z-index: 1; text-align: left; }
+table.besetzung th.fest small { display: block; font-weight: 400; color: #777; }
+table.besetzung select { margin: 0; min-width: 9rem; }
+table.besetzung td.abweichend select { border-color: var(--gruen, #68a94a); background: #f1f8ec; font-weight: 600; }
+.druckliste { margin: .3rem 0 0; padding-left: 1.4rem; columns: 2 18rem; }
+.stimm-oeffner { display: inline-flex; gap: .3rem; align-items: center; }
+.stimm-oeffner select { margin: 0; max-width: 14rem; }

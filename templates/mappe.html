@@ -11,12 +11,16 @@
 <p class="pfad"><a href="{{ url_for('mappen') }}">← Mappen</a></p>
 <div class="zeile">
   <h1>{{ m.name }} <small>{{ stuecke|length }} Stücke</small></h1>
-  <div class="knoepfe"><a class="knopf" href="{{ url_for('mappe_zip', mid=m.id) }}">Alle Stimmen als ZIP</a></div>
+  <div class="knoepfe">
+    <a class="knopf" href="{{ url_for('besetzung', mid=m.id) }}">Besetzung</a>
+    <a class="knopf primaer" href="{{ url_for('mappe_druck', mid=m.id) }}">🖨 Drucken</a>
+    <a class="knopf" href="{{ url_for('mappe_zip', mid=m.id) }}">Alle Stimmen als ZIP</a>
+  </div>
 </div>
 
 <div class="zweispaltig gleich">
   <section>
-    <h2>Stücke in der Mappe</h2>
+    <h2>Stücke in der Mappe <small>{{ 'eigene Reihenfolge' if m.sortierung == 'eigene' else 'alphabetisch' }}</small></h2>
     {% if stuecke %}
     <ol class="mappenliste">
       {% for st in stuecke %}
@@ -27,8 +31,10 @@
           <div class="stimmen">{% for s in stimmen.get(st.id, []) %}<span class="etikett">{{ s.stimme or '?' }}</span>{% endfor %}</div>
         </div>
         <div class="aktionen">
+          {% if m.sortierung == 'eigene' %}
           {% if not loop.first %}{{ aktion('hoch', st.id, '↑ nach oben') }}{% endif %}
           {% if not loop.last %}{{ aktion('runter', st.id, '↓ nach unten') }}{% endif %}
+          {% endif %}
           {{ aktion('entfernen', st.id, '✕ entfernen', 'link gefahr') }}
         </div>
       </li>
@@ -54,8 +60,8 @@
   <section>
     <form method="post" class="karte" id="freigaben">
       <h2>Freigabe für Musikanten</h2>
-      <p class="hinweis">Haken = Mappe freigeben. Rechts kannst du jedem eine Stimme zuweisen (z.B. „1. Posaune“ oder
-        „2. Tenorhorn“) – die bekommt er in allen Stücken dieser Mappe angezeigt.</p>
+      <p class="hinweis">Haken = Mappe freigeben. Rechts die Standard-Stimme (z.B. „1. Posaune“) für alle Stücke der Mappe.
+        Abweichungen je Stück trägst du unter <a href="{{ url_for('besetzung', mid=m.id) }}">Besetzung</a> ein.</p>
       <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="freigaben">
       {% if musikanten %}
         <label class="haken"><input type="checkbox" onclick="document.querySelectorAll('.fg').forEach(c => c.checked = this.checked)"> <i>alle auswählen</i></label>
@@ -86,10 +92,15 @@
     </form>
 
     <form method="post" class="karte">
-      <h3>Mappe umbenennen</h3>
+      <h3>Mappe bearbeiten</h3>
       <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="umbenennen">
       <label>Name <input name="name" value="{{ m.name }}" required></label>
       <label>Beschreibung <input name="beschreibung" value="{{ m.beschreibung or '' }}"></label>
+      <label>Reihenfolge der Stücke
+        <select name="sortierung">
+          <option value="alphabet" {{ 'selected' if m.sortierung != 'eigene' }}>alphabetisch (Standard)</option>
+          <option value="eigene" {{ 'selected' if m.sortierung == 'eigene' }}>eigene Reihenfolge (↑ ↓)</option>
+        </select></label>
       <button>Speichern</button>
     </form>
     <form method="post" onsubmit="return confirm('Mappe löschen? Die Noten bleiben im Archiv.')">

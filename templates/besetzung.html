@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block titel %}Besetzung · {{ m.name }}{% endblock %}
+{% block inhalt %}
+<p class="pfad"><a href="{{ url_for('mappe', mid=m.id) }}">← {{ m.name }}</a></p>
+<div class="zeile">
+  <h1>Besetzung <small>{{ m.name }}</small></h1>
+  <div class="knoepfe"><a class="knopf primaer" href="{{ url_for('mappe_druck', mid=m.id) }}">🖨 Drucken</a></div>
+</div>
+<p class="hinweis">Lege fest, wer welche Stimme spielt. <b>Standard</b> gilt für alle Stücke der Mappe (z.B. „1. Posaune“).
+  Weicht ein Stück ab (z.B. bei „Ein Leben lang“ „2. Tenorhorn“), wähle es in der Spalte des Stücks.
+  „= Standard“ zeigt, welche Stimme ohne Abweichung genommen wird. Musikanten können beim Spielen trotzdem selbst umschalten –
+  eine neue Festlegung hier setzt ihre eigene Wahl zurück.</p>
+{% if not zeilen %}
+  <div class="karte leer">Für diese Mappe ist noch kein Musikant freigegeben. <a href="{{ url_for('mappe', mid=m.id) }}#freigaben">Freigaben bearbeiten</a></div>
+{% elif not stuecke %}
+  <div class="karte leer">Die Mappe enthält noch keine Stücke.</div>
+{% else %}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div class="tabelle-rahmen besetzung-rahmen">
+  <table class="besetzung">
+    <thead><tr>
+      <th class="fest">Musikant</th><th>Standard</th>
+      {% for st in stuecke %}<th title="{{ st.titel }}">{{ st.titel }}</th>{% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for z in zeilen %}
+      <tr>
+        <th class="fest">{{ z.b.name or z.b.benutzername }}<small>{{ z.tags|join(', ') or 'kein Instrument' }}</small></th>
+        <td>
+          <select name="standard_{{ z.b.id }}" aria-label="Standard-Stimme {{ z.b.name or z.b.benutzername }}">
+            <option value="">– keine –</option>
+            {% for o in z.optionen %}<option {{ 'selected' if o == z.b.standard }}>{{ o }}</option>{% endfor %}
+            {% if z.b.standard and z.b.standard not in z.optionen %}<option selected>{{ z.b.standard }}</option>{% endif %}
+          </select>
+        </td>
+        {% for c in z.zellen %}
+        <td class="{{ 'abweichend' if c.eigen }}">
+          {% if c.kandidaten %}
+          <select name="s_{{ c.st.id }}_{{ z.b.id }}" aria-label="{{ c.st.titel }}: {{ z.b.name or z.b.benutzername }}">
+            <option value="">= Standard{% if c.standard %} ({{ c.standard }}){% endif %}</option>
+            {% for k in c.kandidaten %}<option {{ 'selected' if k.stimme == c.eigen }}>{{ k.stimme }}</option>{% endfor %}
+            {% if c.eigen and c.eigen not in c.kandidaten|map(attribute='stimme') %}<option selected>{{ c.eigen }}</option>{% endif %}
+          </select>
+          {% else %}<span class="warnung-inline">keine Stimme</span>{% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <button class="primaer">Besetzung speichern</button>
+</form>
+{% endif %}
+{% endblock %}

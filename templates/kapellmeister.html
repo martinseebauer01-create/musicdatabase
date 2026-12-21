@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titel %}Mappen{% endblock %}
+{% block inhalt %}
+<h1>Mappen</h1>
+<p class="hinweis">Als Kapellmeister siehst du alle Mappen. Bei jedem Stück öffnet <b>Partitur</b> die Direktion/Partitur;
+  über die Auswahl daneben erreichst du jede einzelne Stimme.</p>
+{% if not mappen %}<div class="karte leer">Es gibt noch keine Mappen.</div>{% endif %}
+{% for m, stuecke in mappen %}
+<section class="karte">
+  <div class="zeile">
+    <h2>{{ m.name }}{% if m.beschreibung %} <small>{{ m.beschreibung }}</small>{% endif %}</h2>
+    <a class="knopf" href="{{ url_for('mappe_zip', mid=m.id) }}">Alle Stimmen als ZIP</a>
+  </div>
+  {% if not stuecke %}<p class="hinweis">Noch keine Stücke in dieser Mappe.</p>{% endif %}
+  <ol class="mappenliste">
+  {% for x in stuecke %}
+    <li>
+      <div><b>{{ x.st.titel }}</b> <small>{{ x.st.komponist }}{% if x.st.arrangeur %} · arr. {{ x.st.arrangeur }}{% endif %}</small></div>
+      <div class="aktionen">
+        {% if x.partitur %}
+          <a class="knopf primaer" href="{{ url_for('stimme_pdf', sid=x.partitur[0].id) }}" target="_blank">Partitur</a>
+        {% else %}<span class="hinweis">keine Partitur</span>{% endif %}
+        {% if x.stimmen %}
+        <span class="stimm-oeffner">
+          <select aria-label="Stimme von {{ x.st.titel }}">
+            {% for s in x.stimmen %}<option value="{{ url_for('stimme_pdf', sid=s.id) }}">{{ s.stimme or '?' }}</option>{% endfor %}
+          </select>
+          <a class="knopf" href="{{ url_for('stimme_pdf', sid=x.stimmen[0].id) }}" target="_blank">öffnen</a>
+        </span>
+        <a class="link" href="{{ url_for('stueck_gesamt_pdf', stid=x.st.id) }}" target="_blank">alle Stimmen</a>
+        {% endif %}
+      </div>
+    </li>
+  {% endfor %}
+  </ol>
+</section>
+{% endfor %}
+<script>
+  document.querySelectorAll('.stimm-oeffner select').forEach(s =>
+    s.addEventListener('change', () => { s.nextElementSibling.href = s.value; }));
+</script>
+{% endblock %}
