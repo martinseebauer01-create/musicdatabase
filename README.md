@@ -46,7 +46,9 @@ Das Vollbild bleibt beim Stückwechsel erhalten, und der Bildschirm bleibt (wo d
 
 Zu jeder Stimme erstellt das Archiv neben der PDF automatisch eine **MusicXML-Datei** (`.mxl`), die sich in
 MuseScore, Sibelius, Finale, Dorico, Capella usw. öffnen und weiterbearbeiten lässt. Die Notenerkennung (OMR)
-macht das freie Programm [Audiveris](https://github.com/Audiveris/audiveris).
+macht das freie Programm [Audiveris](https://github.com/Audiveris/audiveris) (unter Windows mit Version 5.11 ausprobiert).
+Scans mit falsch eingetragener Seitengröße werden vorher angepasst; erkennt Audiveris mehrere Teile (z.B. Marsch
+und Trio), werden sie zu einer Stimme zusammengefügt.
 
 - **Installieren:** Linux: erledigt `linux/installieren.sh` (überspringen mit `OMR=nein`). Windows: von den
   [Audiveris-Releases](https://github.com/Audiveris/audiveris/releases) den Installer `…-windows-x86_64.msi`

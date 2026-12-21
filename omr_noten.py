@@ -11,6 +11,7 @@ Die Erkennung dauert je nach Seite 20 Sekunden bis einige Minuten und läuft des
 """
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,91 @@ def _bytes_io(b):
     return io.BytesIO(b)
 
 
+AUDIVERIS_DPI = 300            # Audiveris zeichnet PDF-Seiten mit 300 dpi
+MAX_PIXEL = 18_000_000         # Audiveris lehnt Seiten über 20 Mio. Pixel ab
+
+
+def pdf_vorbereiten(quelle, ziel):
+    """Seitengröße an das eingescannte Bild anpassen.
+
+    Viele Scanner tragen eine falsche (riesige) Seitengröße ein; Audiveris würde die Seite dann mit
+    viel zu vielen Pixeln zeichnen und ablehnen. Die Seite wird so verkleinert, dass sie bei 300 dpi
+    höchstens so viele Pixel hat wie der Scan selbst (und nie mehr als MAX_PIXEL)."""
+    from pypdf import PdfWriter
+    schreiber = PdfWriter(clone_from=quelle)
+    geaendert = False
+    for seite in schreiber.pages:
+        breite, hoehe = float(seite.mediabox.width), float(seite.mediabox.height)
+        px_b, px_h = breite / 72 * AUDIVERIS_DPI, hoehe / 72 * AUDIVERIS_DPI
+        faktor = 1.0
+        try:
+            bilder = [b.image.size for b in seite.images]
+        except Exception:
+            bilder = []
+        if len(bilder) == 1:                                   # typischer Scan: ein Bild pro Seite
+            faktor = min(faktor, bilder[0][0] / px_b, bilder[0][1] / px_h)
+        faktor = min(faktor, (MAX_PIXEL / (px_b * px_h)) ** 0.5)
+        if faktor < 0.98:
+            seite.scale_by(faktor)
+            geaendert = True
+    if geaendert:
+        with open(ziel, "wb") as f:
+            schreiber.write(f)
+    else:
+        shutil.copyfile(quelle, ziel)
+    return geaendert
+
+
+def _partitur_xml(mxl_bytes):
+    with zipfile.ZipFile(_bytes_io(mxl_bytes)) as z:
+        haupt = None
+        if "META-INF/container.xml" in z.namelist():
+            m = re.search(rb'full-path="([^"]+)"', z.read("META-INF/container.xml"))
+            haupt = m.group(1).decode() if m else None
+        haupt = haupt or next(n for n in z.namelist() if not n.startswith("META-INF") and n.endswith(".xml"))
+        return z.read(haupt)
+
+
+def teile_zusammenfuegen(mxl_liste):
+    """Mehrere von Audiveris erkannte Teile (z.B. Marsch + Trio) zu einer MusicXML zusammenfügen.
+    Die Takte jedes weiteren Teils werden an die Stimme angehängt, mit Doppelstrich davor."""
+    from xml.etree import ElementTree as ET
+    basis = ET.fromstring(_partitur_xml(mxl_liste[0]))
+    teile = basis.findall("part")
+    nummer = max([int(m.get("number")) for m in basis.iter("measure") if (m.get("number") or "").isdigit()] or [0])
+    for mxl in mxl_liste[1:]:
+        weitere = ET.fromstring(_partitur_xml(mxl)).findall("part")
+        zuwachs = 0
+        for i, teil in enumerate(teile):
+            if i >= len(weitere):
+                continue
+            takte = teil.findall("measure")
+            if takte:                                            # Doppelstrich am Ende des bisherigen Teils
+                for alt in takte[-1].findall("barline"):
+                    if alt.get("location", "right") == "right":
+                        takte[-1].remove(alt)
+                strich = ET.SubElement(takte[-1], "barline", location="right")
+                ET.SubElement(strich, "bar-style").text = "light-light"
+            neue = weitere[i].findall("measure")
+            for j, takt in enumerate(neue):
+                takt.set("number", str(nummer + j + 1))
+                if j == 0:                                       # neuer Teil beginnt in neuer Zeile
+                    for alt in takt.findall("print"):
+                        takt.remove(alt)
+                    takt.insert(0, ET.Element("print", {"new-system": "yes"}))
+                teil.append(takt)
+            zuwachs = max(zuwachs, len(neue))
+        nummer += zuwachs
+    xml = b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(basis, encoding="utf-8")
+    puffer = _bytes_io(b"")
+    with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("META-INF/container.xml", '<?xml version="1.0" encoding="UTF-8"?><container><rootfiles>'
+                   '<rootfile full-path="score.xml" media-type="application/vnd.recordare.musicxml+xml"/>'
+                   '</rootfiles></container>')
+        z.writestr("score.xml", xml)
+    return puffer.getvalue()
+
+
 def erkennen(pdf_pfad, programm=None, zeitlimit=ZEITLIMIT):
     """Führt Audiveris für eine PDF aus. Gibt (mxl_bytes, hinweis) zurück oder wirft OmrFehler."""
     programm = programm or audiveris_finden()
@@ -65,7 +151,10 @@ def erkennen(pdf_pfad, programm=None, zeitlimit=ZEITLIMIT):
     arbeit = tempfile.mkdtemp(prefix="omr-")
     try:
         eingabe = os.path.join(arbeit, "stimme.pdf")
-        shutil.copyfile(pdf_pfad, eingabe)
+        try:
+            pdf_vorbereiten(pdf_pfad, eingabe)
+        except Exception:
+            shutil.copyfile(pdf_pfad, eingabe)
         ausgabe = os.path.join(arbeit, "aus")
         os.makedirs(ausgabe)
         befehl = [programm, "-batch", "-transcribe", "-export", "-output", ausgabe, "--", eingabe]
@@ -77,15 +166,22 @@ def erkennen(pdf_pfad, programm=None, zeitlimit=ZEITLIMIT):
             raise OmrFehler(f"Abgebrochen nach {zeitlimit // 60} Minuten.")
         dateien = sorted(glob.glob(os.path.join(ausgabe, "**", "*.mxl"), recursive=True))
         if not dateien:
-            zeilen = [z for z in (ergebnis.stdout + ergebnis.stderr).splitlines()
-                      if any(w in z for w in ("WARN", "ERROR", "Exception", "rror"))]
-            grund = zeilen[-1].strip() if zeilen else f"keine Noten erkannt (Rückgabewert {ergebnis.returncode})"
+            zeilen = [z.split("|", 1)[-1].strip() for z in (ergebnis.stdout + ergebnis.stderr).splitlines()
+                      if z.startswith(("WARN", "ERROR")) and "OCR languages" not in z and "Exit forced" not in z]
+            grund = zeilen[0] if zeilen else f"keine Noten erkannt (Rückgabewert {ergebnis.returncode})"
             raise OmrFehler(grund[:300])
-        hinweis = ""
-        if len(dateien) > 1:
-            hinweis = f"{len(dateien)} Teile erkannt, nur der erste ist gespeichert."
-        with open(dateien[0], "rb") as f:
-            return f.read(), hinweis
+        # mehrere Teile (z.B. Trio): name.mvt1.mxl, name.mvt2.mxl … in richtiger Reihenfolge
+        dateien.sort(key=lambda d: int((re.search(r"\.mvt(\d+)\.mxl$", d) or [0, 0])[1]))
+        inhalte = []
+        for d in dateien:
+            with open(d, "rb") as f:
+                inhalte.append(f.read())
+        if len(inhalte) == 1:
+            return inhalte[0], ""
+        try:
+            return teile_zusammenfuegen(inhalte), f"{len(inhalte)} Teile (z.B. Trio) zu einer Stimme zusammengefügt."
+        except Exception:
+            return inhalte[0], f"{len(inhalte)} Teile erkannt, nur der erste ist gespeichert."
     finally:
         shutil.rmtree(arbeit, ignore_errors=True)
 
