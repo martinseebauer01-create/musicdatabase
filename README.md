@@ -42,6 +42,21 @@ Bildschirmbreite (höhere Seiten scrollen nach unten); bei mehrseitigen Stücken
 Rechts tippen = weiter, links = zurück, Mitte = Leiste; Pfeiltasten/Blätterpedale gehen auch.
 Das Vollbild bleibt beim Stückwechsel erhalten, und der Bildschirm bleibt (wo der Browser es erlaubt) an.
 
+## Scans per E-Mail (ohne Browser)
+
+Der Drucker scannt mit „Scan an E-Mail“ an eine **eigene Adresse nur für Noten**. Die App holt die Mails per
+IMAP ab und liest angehängte PDFs ein. Die Scans landen unter „Prüfen“, mit Texterkennung und Auftrennen von Stimmensätzen.
+
+1. Als Administrator unter **Noten einlesen → E-Mail-Import einrichten** IMAP-Server, Adresse, Passwort und die
+   **freigegebenen Absender** eintragen (die Adresse, mit der der Drucker sendet; `@domain.at` erlaubt eine ganze Domain).
+   Mails von anderen Absendern werden ignoriert und nur im Protokoll vermerkt.
+2. Abrufen per Knopf „Jetzt E-Mails abrufen“, oder automatisch per Zeitplan:
+   `python3.12 /home/<benutzer>/musicdatabase/mail_import.py` (PythonAnywhere: Reiter *Tasks*; Windows: Aufgabenplanung).
+
+Die Mails bleiben im Postfach. Welche schon eingelesen sind, merkt sich die App, auch wenn sie im Mailprogramm gelesen wurden.
+Das Postfach-Passwort steht in der Datenbank, deshalb ein eigenes Postfach bzw. ein **App-Passwort** verwenden (Gmail: zwingend).
+**Hinweis PythonAnywhere:** Kostenlose Konten dürfen keine IMAP-Verbindungen aufbauen; dafür ist ein bezahltes Konto nötig.
+
 ## Header-Erkennung
 
 `pdf_header.py` liest den Text der ersten Seite samt Position und Schriftgröße:

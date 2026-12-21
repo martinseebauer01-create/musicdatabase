@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block titel %}E-Mail-Import{% endblock %}
+{% block inhalt %}
+<p class="pfad"><a href="{{ url_for('einlesen') }}">← Noten einlesen</a></p>
+<h1>E-Mail-Import</h1>
+<p class="hinweis">So kommen Scans ohne Browser ins Archiv: Lege eine <b>eigene E-Mail-Adresse</b> nur für Noten an
+  (z.B. bei GMX, Gmail oder deinem Anbieter) und trage sie am Drucker als Ziel für „Scan an E-Mail“ ein.
+  Die App holt neue Mails ab, nimmt nur Mails von den <b>freigegebenen Absendern</b>, liest angehängte PDFs ein
+  und legt sie unter „Prüfen“ ab. Die Mails selbst bleiben im Postfach.</p>
+
+<div class="zweispaltig gleich">
+<form method="post" class="karte" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="speichern">
+  <h3>Postfach {% if eingerichtet %}<span class="etikett gruen">eingerichtet</span>{% else %}<span class="etikett gelb">noch nicht aktiv</span>{% endif %}</h3>
+  <div class="formzeile">
+    <label>IMAP-Server <input name="mail_host" value="{{ e.mail_host }}" placeholder="z.B. imap.gmx.net" required></label>
+    <label>Port <input name="mail_port" value="{{ e.mail_port or 993 }}" inputmode="numeric" style="max-width:7rem"></label>
+  </div>
+  <label>E-Mail-Adresse / Benutzername <input name="mail_benutzer" value="{{ e.mail_benutzer }}" placeholder="noten.kapelle@gmx.at" required></label>
+  <label>Passwort {% if e.mail_passwort %}<small>(gespeichert – leer lassen, um es zu behalten)</small>{% endif %}
+    <input type="password" name="mail_passwort" autocomplete="new-password" {{ 'required' if not e.mail_passwort }}></label>
+  <label>Ordner <input name="mail_ordner" value="{{ e.mail_ordner or 'INBOX' }}"></label>
+  <label>Freigegebene Absender
+    <input name="mail_absender" value="{{ e.mail_absender }}" placeholder="drucker@kapelle.at, @kapelle.at" required>
+    <small>Die Adresse, mit der der Drucker sendet (steht als Absender in seinen Mails). Mehrere mit Komma trennen;
+      „@domain.at“ erlaubt alle Adressen dieser Domain. Mails von anderen werden ignoriert.</small></label>
+  <button class="primaer">Speichern</button>
+</form>
+
+<div>
+  <section class="karte">
+    <h3>Abrufen</h3>
+    {% if eingerichtet %}
+      <p>{% if e.mail_zuletzt %}Zuletzt abgerufen: <b>{{ e.mail_zuletzt }}</b>{% else %}Noch nie abgerufen.{% endif %}</p>
+      <form method="post" action="{{ url_for('mail_jetzt_abrufen') }}" class="inline"
+            onsubmit="const b=this.querySelector('button'); b.disabled=true; b.textContent='Postfach wird abgerufen …';">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="zurueck" value="{{ url_for('mail_einstellungen') }}">
+        <button class="primaer">Jetzt abrufen (testet auch die Verbindung)</button>
+      </form>
+      <p class="hinweis">Automatisch: auf PythonAnywhere unter <b>Tasks</b> einen Scheduled Task anlegen mit<br>
+        <code>python3.12 {{ basis }}/mail_import.py</code></p>
+    {% else %}
+      <p class="hinweis">Erst das Postfach links eintragen und speichern.</p>
+    {% endif %}
+    {% if e.mail_passwort %}
+    <form method="post" class="inline" onsubmit="return confirm('Gespeichertes Passwort löschen? Der Import ist dann aus.')">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="passwort_loeschen">
+      <button class="link gefahr">Passwort löschen / Import ausschalten</button>
+    </form>
+    {% endif %}
+  </section>
+  <section class="karte">
+    <h3>Protokoll</h3>
+    {% if not protokoll %}<p class="hinweis">Noch keine Einträge.</p>{% endif %}
+    <ul class="protokoll">
+      {% for p in protokoll %}<li class="{{ 'ok' if p.ok else 'nein' }}"><small>{{ p.zeit }}</small> {{ p.text }}</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+</div>
+{% endblock %}

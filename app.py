@@ -14,6 +14,7 @@ import secrets
 import sqlite3
 import uuid
 import zipfile
+from datetime import datetime
 from functools import wraps
 
 from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template,
@@ -24,6 +25,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from pypdf import PdfReader, PdfWriter
 
+import mail_import
 from pdf_header import (FAMILIEN_NAMEN, analysiere_sammel_pdf, instrument_familie,
                         normalisiere_stimme, stimme_schluessel,
                         titel_schluessel)
@@ -116,6 +118,14 @@ CREATE TABLE IF NOT EXISTS auftritt(
   version INTEGER NOT NULL DEFAULT 0,
   geaendert TEXT);
 INSERT OR IGNORE INTO auftritt(id) VALUES(1);
+CREATE TABLE IF NOT EXISTS einstellungen(
+  schluessel TEXT PRIMARY KEY,
+  wert TEXT);
+CREATE TABLE IF NOT EXISTS mail_protokoll(
+  id INTEGER PRIMARY KEY,
+  zeit TEXT DEFAULT CURRENT_TIMESTAMP,
+  ok INTEGER NOT NULL DEFAULT 1,
+  text TEXT);
 CREATE TABLE IF NOT EXISTS mappe_freigaben(
   mappe_id INTEGER NOT NULL REFERENCES mappen(id) ON DELETE CASCADE,
   benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
@@ -667,6 +677,146 @@ def archiv():
                            gesamt=eins("SELECT COUNT(*) n FROM stimmen")["n"])
 
 
+def pdf_aufnehmen(inhalt, dateiname, herkunft=""):
+    """Eine PDF ins Archiv aufnehmen (aus dem Browser oder aus einer E-Mail): Kopf lesen,
+    Stimmensätze auftrennen, Stimmen zum Prüfen anlegen. Gibt ein Ergebnis-dict zurück."""
+    dateiname = os.path.basename(dateiname or "Scan.pdf")
+    if not dateiname.lower().endswith(".pdf"):
+        return {"fehler": f"{dateiname}: keine PDF-Datei"}
+    if not inhalt.startswith(b"%PDF-"):
+        return {"fehler": f"{dateiname}: Datei ist keine gültige PDF"}
+    name = uuid.uuid4().hex + ".pdf"
+    pfad = os.path.join(PDF_ORDNER, name)
+    with open(pfad, "wb") as fh:
+        fh.write(inhalt)
+    try:
+        info, teile = analysiere_sammel_pdf(pfad, dateiname)
+    except Exception:
+        os.remove(pfad)
+        return {"fehler": f"{dateiname}: PDF konnte nicht gelesen werden"}
+    if not info["stimme"] and len(teile) <= 1:
+        info["stimme"] = eigene_stimme(info["rohtext"], os.path.splitext(dateiname)[0])
+    titel = info["titel"] or os.path.splitext(dateiname)[0]
+    sid = stueck_finden_oder_anlegen(titel, info["komponist"], info["arrangeur"])
+    originalname = f"{dateiname} ({herkunft})" if herkunft else dateiname
+    if len(teile) > 1:
+        # Sammel-PDF (ganzer Stimmensatz): in einzelne Stimmen auftrennen,
+        # alle Stimmen bekommen Titel, Komponist und Arrangeur des Stücks.
+        for t in teile:
+            db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle,
+                            geprueft, quelldatei, seiten) VALUES(?,?,?,?,?,?,0,?,?)""",
+                         (sid, t["stimme"], pdf_teil_speichern(name, t["von"], t["bis"]),
+                          f"{originalname} (S. {t['von']}–{t['bis']})", info["rohtext"], info["quelle"],
+                          name, f"{t['von']}-{t['bis']}"))
+        return {"fehler": "", "anzahl": len(teile), "stueck_id": sid, "titel": titel,
+                "aufgeteilt": f"{dateiname}: {len(teile)} Stimmen erkannt"}
+    db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle, geprueft)
+                    VALUES(?,?,?,?,?,?,0)""",
+                 (sid, info["stimme"], name, originalname, info["rohtext"], info["quelle"]))
+    return {"fehler": "", "anzahl": 1, "stueck_id": sid, "titel": titel, "aufgeteilt": ""}
+
+
+# --------------------------------------------------------------------------- E-Mail-Import
+
+MAIL_FELDER = ("mail_host", "mail_port", "mail_benutzer", "mail_passwort", "mail_ordner", "mail_absender",
+               "mail_uid", "mail_uidvalidity", "mail_zuletzt")
+
+
+def einstellungen():
+    werte = {r["schluessel"]: r["wert"] for r in alle("SELECT * FROM einstellungen")}
+    return {k: werte.get(k) or "" for k in MAIL_FELDER}
+
+
+def einstellung_setzen(**werte):
+    for k, v in werte.items():
+        db().execute("INSERT OR REPLACE INTO einstellungen(schluessel, wert) VALUES(?,?)", (k, str(v)))
+
+
+def mail_eingerichtet(e=None):
+    e = e or einstellungen()
+    return bool(e["mail_host"] and e["mail_benutzer"] and e["mail_passwort"] and e["mail_absender"])
+
+
+def mail_abrufen(imap_klasse=None):
+    """Neue Scans aus dem Postfach holen. Gibt [(ok, text)] zurück und protokolliert alles."""
+    e = einstellungen()
+    if not mail_eingerichtet(e):
+        return [(False, "E-Mail-Import ist noch nicht eingerichtet.")]
+    konfig = {"host": e["mail_host"], "port": e["mail_port"] or 993, "benutzer": e["mail_benutzer"],
+              "passwort": e["mail_passwort"], "ordner": e["mail_ordner"] or "INBOX",
+              "absender": [a for a in re.split(r"[,;\s]+", e["mail_absender"]) if a],
+              "uid": e["mail_uid"], "uidvalidity": e["mail_uidvalidity"]}
+    betroffen = set()
+
+    def aufnehmen(name, inhalt, herkunft):
+        ergebnis = pdf_aufnehmen(inhalt, name, herkunft)
+        if not ergebnis["fehler"]:
+            betroffen.add(ergebnis["stueck_id"])
+            db().commit()          # jede Datei sofort sichern
+        return ergebnis
+
+    try:
+        meldungen, uid, uidvalidity = mail_import.abrufen(konfig, aufnehmen, imap_klasse)
+        einstellung_setzen(mail_uid=uid, mail_uidvalidity=uidvalidity)
+    except Exception as fehler:            # Verbindung, Anmeldung, Ordner …
+        text = str(fehler) or fehler.__class__.__name__
+        if isinstance(fehler, bytes):
+            text = fehler.decode(errors="replace")
+        meldungen = [(False, f"Abruf fehlgeschlagen: {text}")]
+    for sid in betroffen:
+        doppelt = doppelte_stimmen(sid)
+        if doppelt:
+            meldungen.append((False, f"In „{eins('SELECT titel FROM stuecke WHERE id=?', sid)['titel']}“ gibt es "
+                                     f"Stimmen doppelt ({', '.join(doppelt)}) – beim Prüfen auswählen."))
+    einstellung_setzen(mail_zuletzt=datetime.now().strftime("%d.%m.%Y %H:%M"))
+    for ok, text in meldungen:
+        db().execute("INSERT INTO mail_protokoll(ok, text) VALUES(?,?)", (1 if ok else 0, text))
+    db().execute("DELETE FROM mail_protokoll WHERE id NOT IN (SELECT id FROM mail_protokoll ORDER BY id DESC LIMIT 200)")
+    db().commit()
+    return meldungen
+
+
+@app.route("/mail-import", methods=["GET", "POST"])
+@admin_noetig
+def mail_einstellungen():
+    if request.method == "POST":
+        if request.form.get("aktion") == "speichern":
+            werte = {k: request.form.get(k, "").strip() for k in
+                     ("mail_host", "mail_port", "mail_benutzer", "mail_ordner", "mail_absender")}
+            if request.form.get("mail_passwort"):
+                werte["mail_passwort"] = request.form["mail_passwort"]
+            alt = einstellungen()
+            if (werte["mail_host"], werte["mail_benutzer"], werte["mail_ordner"]) != \
+                    (alt["mail_host"], alt["mail_benutzer"], alt["mail_ordner"]):
+                werte.update(mail_uid="", mail_uidvalidity="")      # anderes Postfach: neu beginnen
+            einstellung_setzen(**werte)
+            db().commit()
+            flash("E-Mail-Import gespeichert.", "ok")
+        elif request.form.get("aktion") == "passwort_loeschen":
+            einstellung_setzen(mail_passwort="")
+            db().commit()
+            flash("Passwort gelöscht – der Import ist damit ausgeschaltet.", "ok")
+        return redirect(url_for("mail_einstellungen"))
+    e = einstellungen()
+    return render_template("mail_import.html", e=e, eingerichtet=mail_eingerichtet(e), basis=BASIS.replace("\\", "/"),
+                           protokoll=alle("SELECT * FROM mail_protokoll ORDER BY id DESC LIMIT 30"))
+
+
+@app.route("/mail-import/abrufen", methods=["POST"])
+@archivar_noetig
+def mail_jetzt_abrufen():
+    meldungen = mail_abrufen()
+    neu = [t for ok, t in meldungen if ok]
+    if neu:
+        flash(f"{len(neu)} PDF(s) aus E-Mails eingelesen. Bitte prüfen.", "ok")
+    for ok, text in meldungen:
+        if not ok:
+            flash(text, "fehler")
+    if not meldungen:
+        flash("Keine neuen Scans im Postfach.", "ok")
+    return redirect(url_for("pruefen") if neu else (request.form.get("zurueck") or url_for("einlesen")))
+
+
 @app.route("/einlesen", methods=["GET", "POST"])
 @archivar_noetig
 def einlesen():
@@ -675,39 +825,14 @@ def einlesen():
         for f in request.files.getlist("pdfs"):
             if not f or not f.filename:
                 continue
-            if not f.filename.lower().endswith(".pdf"):
-                fehler.append(f"{f.filename}: keine PDF-Datei")
+            ergebnis = pdf_aufnehmen(f.read(), f.filename)
+            if ergebnis["fehler"]:
+                fehler.append(ergebnis["fehler"])
                 continue
-            name = uuid.uuid4().hex + ".pdf"
-            pfad = os.path.join(PDF_ORDNER, name)
-            f.save(pfad)
-            with open(pfad, "rb") as fh:
-                if fh.read(5) != b"%PDF-":
-                    os.remove(pfad)
-                    fehler.append(f"{f.filename}: Datei ist keine gültige PDF")
-                    continue
-            info, teile = analysiere_sammel_pdf(pfad, f.filename)
-            if not info["stimme"] and len(teile) <= 1:
-                info["stimme"] = eigene_stimme(info["rohtext"], os.path.splitext(f.filename)[0])
-            titel = info["titel"] or os.path.splitext(f.filename)[0]
-            sid = stueck_finden_oder_anlegen(titel, info["komponist"], info["arrangeur"])
-            betroffen.add(sid)
-            if len(teile) > 1:
-                # Sammel-PDF (ganzer Stimmensatz): in einzelne Stimmen auftrennen,
-                # alle Stimmen bekommen Titel, Komponist und Arrangeur des Stücks.
-                for t in teile:
-                    db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle,
-                                    geprueft, quelldatei, seiten) VALUES(?,?,?,?,?,?,0,?,?)""",
-                                 (sid, t["stimme"], pdf_teil_speichern(name, t["von"], t["bis"]),
-                                  f"{f.filename} (S. {t['von']}–{t['bis']})", info["rohtext"], info["quelle"],
-                                  name, f"{t['von']}-{t['bis']}"))
-                aufgeteilt.append(f"{f.filename}: {len(teile)} Stimmen erkannt")
-                anzahl += len(teile)
-            else:
-                db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle, geprueft)
-                                VALUES(?,?,?,?,?,?,0)""",
-                             (sid, info["stimme"], name, f.filename, info["rohtext"], info["quelle"]))
-                anzahl += 1
+            anzahl += ergebnis["anzahl"]
+            betroffen.add(ergebnis["stueck_id"])
+            if ergebnis["aufgeteilt"]:
+                aufgeteilt.append(ergebnis["aufgeteilt"])
         db().commit()
         if anzahl:
             flash(f"{anzahl} Stimme(n) eingelesen. Bitte die erkannten Daten prüfen.", "ok")
@@ -721,7 +846,8 @@ def einlesen():
         for fe in fehler:
             flash(fe, "fehler")
         return redirect(url_for("pruefen") if anzahl else url_for("einlesen"))
-    return render_template("einlesen.html")
+    e = einstellungen()
+    return render_template("einlesen.html", mail=e, mail_an=mail_eingerichtet(e))
 
 
 @app.route("/pruefen", methods=["GET", "POST"])

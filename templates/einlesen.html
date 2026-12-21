@@ -14,9 +14,26 @@
   <p class="hinweis">
     Aus dem Kopf der ersten Seite werden <b>Titel</b>, <b>Stimme</b>, <b>Komponist</b> und <b>Arrangeur</b> gelesen.
     Was dort nicht steht, wird aus dem Dateinamen ergänzt (z.B. <code>Böhmischer Traum - 1. Flügelhorn.pdf</code>).
-    <br><b>Ganze Stimmensätze</b> in einer PDF werden automatisch in die einzelnen Stimmen aufgetrennt; alle bekommen Titel, Komponist und Arrangeur des Stücks.<br>Gescannte Noten (nur Bild, kein Text) können nicht automatisch gelesen werden – die Daten trägst du dann beim Prüfen ein.
+    <br><b>Ganze Stimmensätze</b> in einer PDF werden automatisch in die einzelnen Stimmen aufgetrennt; alle bekommen Titel, Komponist und Arrangeur des Stücks.<br>Gescannte Noten werden per Texterkennung gelesen (falls auf dem Server installiert); sonst trägst du die Daten beim Prüfen ein.
   </p>
 </form>
+
+<section class="karte mail-karte">
+  <h3>📧 Direkt vom Drucker per E-Mail</h3>
+  {% if mail_an %}
+    <p>Scanne am Drucker an <b>{{ mail.mail_benutzer }}</b> – die PDFs landen automatisch unter „Prüfen“.
+      {% if mail.mail_zuletzt %}<small>Zuletzt abgerufen: {{ mail.mail_zuletzt }}</small>{% endif %}</p>
+    <form method="post" action="{{ url_for('mail_jetzt_abrufen') }}" class="inline"
+          onsubmit="const b=this.querySelector('button'); b.disabled=true; b.textContent='Postfach wird abgerufen …';">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button class="primaer">Jetzt E-Mails abrufen</button>
+    </form>
+  {% else %}
+    <p class="hinweis">Noch nicht eingerichtet. Damit kann der Drucker Scans an eine eigene E-Mail-Adresse schicken,
+      und sie kommen ohne Browser ins Archiv.</p>
+  {% endif %}
+  {% if current_user.ist_admin %}<p><a href="{{ url_for('mail_einstellungen') }}">E-Mail-Import {{ 'bearbeiten' if mail_an else 'einrichten' }} →</a></p>{% endif %}
+</section>
 <script>
   const feld = document.getElementById('dateien'), ablage = document.getElementById('ablage'),
         anzeige = document.getElementById('auswahl');

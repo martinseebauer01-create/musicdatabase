@@ -250,3 +250,11 @@ body.hat-vollbild { overflow: hidden; }
   pointer-events: none; }
 .vollbild .noten-blatt { scrollbar-width: none; }
 .vollbild .noten-blatt::-webkit-scrollbar { display: none; }
+
+/* E-Mail-Import */
+.mail-karte h3 { margin-top: 0; }
+.protokoll { list-style: none; padding: 0; margin: 0; font-size: .9rem; }
+.protokoll li { padding: .3rem 0; border-bottom: 1px solid #eee; }
+.protokoll li small { color: #888; margin-right: .4rem; }
+.protokoll li.ok::before { content: "✓ "; color: #3c8d2f; font-weight: 700; }
+.protokoll li.nein::before { content: "! "; color: #c0392b; font-weight: 700; }
