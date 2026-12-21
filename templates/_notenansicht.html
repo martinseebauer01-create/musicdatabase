@@ -1,0 +1,105 @@
+{# Notenansicht für den Auftritt: Noten mit PDF.js, Vollbild, Stimmenwahl; wechselt das Stück ohne Neuladen. #}
+<div id="noten" class="notenansicht">
+  <div class="noten-leiste">
+    <h2 class="noten-titel"><span class="live-etikett" data-live>●</span> <span data-titel></span></h2>
+    <div class="knoepfe">
+      <select data-wahl aria-label="Stimme wählen" hidden></select>
+      <span class="etikett" data-einzel hidden></span>
+      {% if daten.steuern %}
+      <button type="button" data-steuern="zurueck" class="nur-vollbild" title="vorheriges Stück">◀ Stück</button>
+      <button type="button" data-steuern="weiter" class="primaer nur-vollbild" title="nächstes Stück">Stück ▶</button>
+      {% endif %}
+      <button type="button" data-blaettern="-1" class="nur-vollbild" title="vorherige Seite">‹ Seite</button>
+      <button type="button" data-blaettern="1" class="nur-vollbild" title="nächste Seite">Seite ›</button>
+      <button type="button" data-vollbild class="primaer ohne-vollbild">⛶ Vollbild</button>
+      <button type="button" data-vollbild-aus class="nur-vollbild">✕ Vollbild beenden</button>
+    </div>
+  </div>
+  <div class="karte leer" data-leer hidden></div>
+  <div class="noten-seiten" aria-live="polite"></div>
+  <button type="button" class="vollbild-zu" data-vollbild-aus title="Vollbild beenden" aria-label="Vollbild beenden">✕</button>
+</div>
+<p class="hinweis ohne-vollbild">Im <b>Vollbild</b> siehst du nur die Noten: rechts tippen = weiterblättern, links = zurück,
+  Mitte = Leiste ein-/ausblenden. Blätterpedale (Pfeiltasten) funktionieren auch. Wechselt das Stück, erscheint es automatisch.</p>
+
+<script type="module">
+  import { Notenansicht, wachHalten } from "{{ url_for('static', filename='notenansicht.js') }}";
+  const el = document.getElementById("noten");
+  const ansicht = new Notenansicht(el);
+  const $ = s => el.querySelector(s);
+  const CSRF = {{ csrf_token()|tojson }};
+  const STAND = {{ url_for('auftritt_status')|tojson }};
+  let stand = null;
+  const START = {{ daten.version|tojson }};
+  // Kapellmeister: die Stückliste links neu laden, wenn sich außerhalb des Vollbilds etwas geändert hat
+  function listeAktualisieren() {
+    if ({{ daten.steuern|tojson }} && !ansicht.istVollbild && stand && stand.version !== START) location.reload();
+  }
+
+  function anzeigen(neu) {
+    const wechsel = !stand || neu.stueck_id !== stand.stueck_id || neu.version !== stand.version;
+    stand = neu;
+    $("[data-titel]").textContent = neu.aktiv ? neu.titel : "Kein Auftritt";
+    $("[data-live]").hidden = !neu.aktiv;
+    const wahl = $("[data-wahl]"), einzel = $("[data-einzel]");
+    wahl.replaceChildren(...neu.kandidaten.map(k => {
+      const o = new Option(k.stimme, k.id, false, k.id === neu.gewaehlt);
+      o.dataset.pdf = k.pdf;
+      return o;
+    }));
+    wahl.hidden = neu.kandidaten.length < 2;
+    einzel.hidden = neu.kandidaten.length !== 1;
+    einzel.textContent = neu.kandidaten.length === 1 ? neu.kandidaten[0].stimme : "";
+    el.querySelectorAll("[data-steuern]").forEach(b => b.disabled = !neu.aktiv);
+    const leer = $("[data-leer]");
+    leer.hidden = !!neu.pdf;
+    leer.textContent = !neu.aktiv
+      ? "Gerade läuft kein Auftritt. Sobald der Kapellmeister ein Stück startet, erscheinen hier automatisch die Noten – lass die Seite einfach offen."
+      : "In diesem Stück gibt es keine Stimme für deine Instrumente.";
+    ansicht.zeige(neu.pdf);
+    if (wechsel && ansicht.istVollbild && neu.aktiv) ansicht.kurzZeigen(4000);
+    document.title = (neu.aktiv ? neu.titel : "Auftritt") + " · Notenarchiv";
+  }
+
+  async function holen(erzwingen = false) {
+    try {
+      const r = await fetch(STAND, { cache: "no-store" });
+      if (r.redirected || !r.ok) return;          // abgemeldet
+      const neu = await r.json();
+      if (erzwingen || !stand || neu.version !== stand.version || neu.gewaehlt !== stand.gewaehlt && !neu.steuern) {
+        anzeigen(neu);
+        listeAktualisieren();
+      }
+    } catch (e) { /* offline – später erneut */ }
+  }
+
+  async function senden(url, felder) {
+    const fd = new FormData();
+    fd.append("csrf", CSRF);
+    Object.entries(felder).forEach(([k, v]) => fd.append(k, v));
+    await fetch(url, { method: "POST", body: fd });
+  }
+
+  $("[data-wahl]").addEventListener("change", async e => {
+    const o = e.target.selectedOptions[0];
+    if (stand.steuern) {                        // Kapellmeister: nur ansehen
+      stand.gewaehlt = +o.value;
+      ansicht.zeige(o.dataset.pdf);
+    } else {                                    // Musikant: Wahl speichern
+      await senden({{ url_for('stimme_waehlen')|tojson }}, { stueck_id: stand.stueck_id, stimme_id: o.value, zurueck: "auftritt" });
+      holen(true);
+    }
+  });
+  el.querySelectorAll("[data-steuern]").forEach(b => b.addEventListener("click", async e => {
+    e.stopPropagation();
+    await senden({{ url_for('auftritt')|tojson }}, { aktion: b.dataset.steuern });
+    const r = await fetch(STAND, { cache: "no-store" });
+    anzeigen(await r.json());
+    listeAktualisieren();
+  }));
+  el.addEventListener("vollbild", e => { if (!e.detail) listeAktualisieren(); });
+
+  anzeigen({{ daten|tojson }});
+  setInterval(holen, 3000);
+  wachHalten();
+</script>

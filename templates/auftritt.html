@@ -1,40 +1,5 @@
 {% extends "base.html" %}
 {% block titel %}Auftritt{% endblock %}
 {% block inhalt %}
-{% if not a %}
-  <h1>Auftritt</h1>
-  <div class="karte leer">Gerade läuft kein Auftritt. Sobald der Kapellmeister ein Stück startet,
-    erscheint hier automatisch deine Stimme – du kannst diese Seite einfach offen lassen.</div>
-{% else %}
-  <div class="zeile auftritt-kopf">
-    <h1><span class="live-etikett">●</span> {{ a.titel }}</h1>
-    {% if kandidaten|length > 1 %}
-    <form method="post" action="{{ url_for('stimme_waehlen') }}" class="inline stimmwahl">
-      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <input type="hidden" name="stueck_id" value="{{ a.stueck_id }}"><input type="hidden" name="zurueck" value="auftritt">
-      <select name="stimme_id" onchange="this.form.submit()" aria-label="Stimme wählen">
-        {% for k in kandidaten %}<option value="{{ k.id }}" {{ 'selected' if k.id == gewaehlt.id }}>{{ k.stimme }}</option>{% endfor %}
-      </select>
-    </form>
-    {% elif gewaehlt %}<span class="etikett">{{ gewaehlt.stimme }}</span>{% endif %}
-  </div>
-  {% if gewaehlt %}
-    <iframe class="vorschau gross" src="{{ url_for('stimme_pdf', sid=gewaehlt.id) }}#view=FitH" title="{{ gewaehlt.stimme }}"></iframe>
-  {% else %}
-    <div class="karte leer">In diesem Stück gibt es keine Stimme für deine Instrumente.</div>
-  {% endif %}
-{% endif %}
-<script>
-  // Wechselt der Kapellmeister das Stück, lädt die Seite die neue Stimme.
-  (function () {
-    const start = {{ version|tojson }};
-    setInterval(async () => {
-      try {
-        const r = await fetch("{{ url_for('auftritt_status') }}", {cache: "no-store"});
-        const s = await r.json();
-        if (s.version !== start) location.reload();
-      } catch (e) { /* offline – später erneut */ }
-    }, 3000);
-  })();
-</script>
+{% include "_notenansicht.html" %}
 {% endblock %}

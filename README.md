@@ -36,6 +36,10 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 **Auftritt:** Der Kapellmeister (oder Archivar) wählt im Reiter „Auftritt“ eine Mappe und tippt bei einem Stück auf
 **▶ spielen** bzw. „nächstes ▶“. Alle angemeldeten Musikanten springen innerhalb weniger Sekunden auf ihre Stimme
 dieses Stücks – egal auf welcher Seite sie gerade sind. „Auftritt beenden“ beendet das.
+Die Noten werden mit [PDF.js](https://mozilla.github.io/pdf.js/) direkt gezeichnet (funktioniert auch auf Tablets,
+die eingebettete PDFs nicht anzeigen; wird beim Öffnen von jsDelivr geladen). **⛶ Vollbild** zeigt nur die Noten:
+rechts tippen = weiterblättern, links = zurück, Mitte = Leiste; Pfeiltasten/Blätterpedale gehen auch.
+Das Vollbild bleibt beim Stückwechsel erhalten, und der Bildschirm bleibt (wo der Browser es erlaubt) an.
 
 ## Header-Erkennung
 

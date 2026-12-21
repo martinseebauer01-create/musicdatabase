@@ -46,21 +46,7 @@
     </ol>
   </section>
   <section>
-    {% if a and partitur %}
-      <div class="zeile">
-        <h2>{{ a.titel }}</h2>
-        <span class="stimm-oeffner">
-          <select aria-label="Stimme ansehen" onchange="document.getElementById('partitur').src = this.value">
-            {% for s in stimmen %}<option value="{{ url_for('stimme_pdf', sid=s.id) }}" {{ 'selected' if s.id == partitur.id }}>{{ s.stimme or '?' }}</option>{% endfor %}
-          </select>
-        </span>
-      </div>
-      <iframe class="vorschau gross" id="partitur" src="{{ url_for('stimme_pdf', sid=partitur.id) }}" title="Partitur"></iframe>
-    {% elif a %}
-      <div class="karte leer">Für „{{ a.titel }}“ sind keine Noten im Archiv.</div>
-    {% else %}
-      <div class="karte leer">Gerade läuft kein Auftritt. Tippe bei einem Stück auf <b>▶ spielen</b>.</div>
-    {% endif %}
+    {% include "_notenansicht.html" %}
   </section>
 </div>
 {% endblock %}

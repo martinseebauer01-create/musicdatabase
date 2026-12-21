@@ -205,3 +205,41 @@ iframe.vorschau.gross { width: 100%; height: calc(100vh - 13rem); min-height: 48
 @media (max-width: 800px) { .auftritt-steuerung { grid-template-columns: 1fr; } }
 
 h1 .etikett, h2 .etikett { font-family: Roboto, Arial, sans-serif; font-size: .8rem; letter-spacing: 0; text-transform: none; vertical-align: middle; }
+
+/* Notenansicht (Auftritt) */
+[hidden] { display: none !important; }
+.notenansicht { position: relative; }
+.noten-leiste { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-bottom: .6rem; }
+.noten-leiste .noten-titel { margin: 0; }
+.noten-leiste .knoepfe { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.noten-leiste select { margin: 0; width: auto; min-width: 11rem; }
+.noten-leiste button { margin: 0; }
+.noten-seiten { position: relative; }
+.noten-seite { display: block; width: 100%; height: auto; background: #fff; margin: 0 auto .8rem;
+  box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+.noten-laden { padding: 2rem; text-align: center; color: #777; }
+.nur-vollbild, .vollbild-zu { display: none !important; }
+
+/* Vollbild: nur die Noten */
+body.hat-vollbild { overflow: hidden; }
+.notenansicht.vollbild { position: fixed; inset: 0; z-index: 1000; background: #fff; margin: 0; }
+.vollbild .ohne-vollbild { display: none !important; }
+.vollbild .nur-vollbild { display: inline-flex !important; }
+.vollbild .noten-seiten { display: flex; height: 100vh; height: 100dvh; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; background: #fff; -webkit-overflow-scrolling: touch; }
+.vollbild .noten-seite { flex: none; width: auto; height: 100%; margin: 0; box-shadow: none; scroll-snap-align: start;
+  border-right: 1px solid #ddd; }
+.vollbild .noten-seite:first-child { margin-left: auto; }
+.vollbild .noten-seite:last-child { margin-right: auto; border-right: 0; }
+.vollbild .noten-leiste { position: absolute; top: 0; left: 0; right: 0; z-index: 2; margin: 0; padding: .5rem .8rem;
+  background: rgba(255,255,255,.95); box-shadow: 0 2px 8px rgba(0,0,0,.2); transform: translateY(-110%);
+  transition: transform .2s; }
+.vollbild.zeige-leiste .noten-leiste { transform: none; }
+.vollbild .noten-titel { font-size: 1.6rem; }
+.vollbild .vollbild-zu { display: block !important; position: absolute; top: .4rem; right: .4rem; z-index: 1;
+  width: 2.4rem; height: 2.4rem; padding: 0; border-radius: 50%; border: 0; background: rgba(0,0,0,.12);
+  color: #333; font-size: 1.1rem; opacity: .45; }
+.vollbild.zeige-leiste .vollbild-zu { display: none !important; }
+.vollbild [data-leer] { margin: 4rem auto; max-width: 40rem; }
+.vollbild .noten-seiten { scrollbar-width: none; }
+.vollbild .noten-seiten::-webkit-scrollbar { display: none; }

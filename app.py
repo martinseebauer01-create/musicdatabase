@@ -1438,30 +1438,43 @@ def auftritt():
         db().commit()
         return redirect(url_for("auftritt", mappe=mid) if mid else url_for("auftritt"))
 
-    a = auftritt_stand()
-    version = eins("SELECT version FROM auftritt WHERE id=1")["version"]
+    daten = auftritt_daten()
     if current_user.sieht_alle_stimmen:
+        a = auftritt_stand()
         alle_mappen = alle("SELECT * FROM mappen ORDER BY name COLLATE NOCASE")
         mid = request.args.get("mappe", type=int) or (a["mappe_id"] if a else None) or \
             (alle_mappen[0]["id"] if alle_mappen else None)
-        stuecke = mappe_stuecke(mid) if mid else []
-        partitur, stimmen = None, []
-        if a:
-            stimmen = sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", a["stueck_id"]))
-            partitur = next((s for s in stimmen if ist_partitur(s["stimme"])), stimmen[0] if stimmen else None)
-        return render_template("auftritt_steuerung.html", a=a, mappen=alle_mappen, mid=mid, stuecke=stuecke,
-                               partitur=partitur, stimmen=stimmen, version=version)
-    kandidaten, gewaehlt = (musikant_auswahl(current_user.id, a["stueck_id"]) if a else ([], None))
-    return render_template("auftritt.html", a=a, kandidaten=kandidaten, gewaehlt=gewaehlt, version=version)
+        return render_template("auftritt_steuerung.html", a=a, mappen=alle_mappen, mid=mid,
+                               stuecke=mappe_stuecke(mid) if mid else [], daten=daten)
+    return render_template("auftritt.html", daten=daten)
+
+
+def auftritt_daten():
+    """Alles, was die Auftritt-Seite zum Anzeigen braucht – für Musikanten ihre Stimme,
+    für Kapellmeister/Archivar die Partitur (und alle Stimmen zum Umschalten)."""
+    a = auftritt_stand()
+    d = {"aktiv": bool(a), "version": eins("SELECT version FROM auftritt WHERE id=1")["version"],
+         "stueck_id": None, "titel": None, "pdf": None, "gewaehlt": None, "kandidaten": [],
+         "steuern": current_user.sieht_alle_stimmen}
+    if not a:
+        return d
+    d.update(stueck_id=a["stueck_id"], titel=a["titel"])
+    if current_user.sieht_alle_stimmen:
+        kandidaten = sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", a["stueck_id"]))
+        gewaehlt = next((k for k in kandidaten if ist_partitur(k["stimme"])), kandidaten[0] if kandidaten else None)
+    else:
+        kandidaten, gewaehlt = musikant_auswahl(current_user.id, a["stueck_id"])
+    d["kandidaten"] = [{"id": k["id"], "stimme": k["stimme"] or "?", "pdf": url_for("stimme_pdf", sid=k["id"])}
+                       for k in kandidaten]
+    if gewaehlt:
+        d.update(gewaehlt=gewaehlt["id"], pdf=url_for("stimme_pdf", sid=gewaehlt["id"]))
+    return d
 
 
 @app.route("/auftritt/stand")
 @login_required
 def auftritt_status():
-    a = auftritt_stand()
-    v = eins("SELECT version FROM auftritt WHERE id=1")["version"]
-    return jsonify(aktiv=bool(a), version=v, stueck_id=a["stueck_id"] if a else None,
-                   titel=a["titel"] if a else None)
+    return jsonify(auftritt_daten())
 
 
 @app.errorhandler(403)
