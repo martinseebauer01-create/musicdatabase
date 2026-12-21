@@ -53,6 +53,12 @@ def mail_schleife(stopp):
 
 def adressen():
     namen = {socket.gethostname()}
+    try:   # eigene Netzwerk-Adresse ermitteln (UDP-"Verbindung" schickt keine Daten)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            namen.add(s.getsockname()[0])
+    except OSError:
+        pass
     try:
         namen.update(a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET))
     except OSError:

@@ -80,7 +80,7 @@ in dieser Reihenfolge in einer Datei.
 
 Test eines einzelnen PDFs: `python pdf_header.py datei.pdf`
 
-## Starten (Windows)
+## Starten unter Windows
 
 Voraussetzung: Python 3.10 oder neuer (beim Installieren „Add python.exe to PATH“ anhaken).
 Für gescannte Noten zusätzlich [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) mit Sprachpaket Deutsch.
@@ -105,6 +105,53 @@ Für gescannte Noten zusätzlich [Tesseract](https://github.com/UB-Mannheim/tess
   Reiter *Files* herunterladen und auf dem PC als Ordner `daten/` neben `app.py` entpacken (bei gestopptem Server).
   Benutzer, Passwörter, Noten und Mappen sind dann übernommen.
 - **Sicherung:** Den Ordner `daten/` regelmäßig auf eine externe Platte oder in eine Cloud kopieren.
+
+## Eigener Server mit Linux (empfohlen für einen alten PC)
+
+Getestet für **Ubuntu Server LTS** und **Debian**. Ein alter PC mit 2 GB RAM reicht; eine SSD ist empfehlenswert.
+
+**1. Ubuntu Server installieren**
+- Ubuntu Server von <https://ubuntu.com/download/server> mit dem *Raspberry Pi Imager*, *balenaEtcher* oder *Rufus*
+  auf einen USB-Stick schreiben und den PC davon starten.
+- Bei der Installation **„Install OpenSSH server“** anhaken; dann bedienst du den Server bequem von deinem PC aus:
+  `ssh <benutzer>@<ip-des-servers>` (Windows-Terminal/PowerShell).
+- Im BIOS, falls vorhanden, „Restore on AC Power Loss“ auf *Power On* stellen. Den Server per Kabel ans Netz hängen.
+
+**2. Notenarchiv installieren** (am Server bzw. per SSH):
+
+```bash
+sudo apt install -y git
+git clone https://github.com/martinseebauer01-create/musicdatabase.git notenarchiv
+bash notenarchiv/linux/installieren.sh
+```
+
+Bei einem privaten Repository fragt `git clone` nach GitHub-Benutzername und einem *Personal Access Token*
+(GitHub → Settings → Developer settings → Tokens) statt des Passworts.
+
+Das Skript installiert Python, die deutsche Texterkennung und automatische Sicherheitsupdates, richtet den Dienst
+`notenarchiv` ein (startet beim Hochfahren, nach Abstürzen neu) und eine tägliche Sicherung um 03:00 Uhr.
+Am Ende zeigt es die Adresse für Browser und Tablets an, z. B. `http://192.168.1.50:5000`.
+
+**3. Daten von PythonAnywhere übernehmen** (optional): dort `cd ~/musicdatabase && zip -r daten.zip daten`,
+`daten.zip` im Reiter *Files* herunterladen, auf den Server kopieren (`scp daten.zip <benutzer>@<ip>:`) und
+
+```bash
+bash notenarchiv/linux/wiederherstellen.sh ~/daten.zip
+```
+
+**Im Alltag**
+
+| Aufgabe | Befehl |
+|---|---|
+| Neue Version einspielen (mit Sicherung vorher) | `bash notenarchiv/linux/aktualisieren.sh` |
+| Sicherung von Hand | `bash notenarchiv/linux/sichern.sh` |
+| Sicherung zurückspielen | `bash notenarchiv/linux/wiederherstellen.sh ~/notenarchiv-sicherungen/<datei>.tar.gz` |
+| Läuft es? / Protokoll | `systemctl status notenarchiv` / `journalctl -u notenarchiv -f` |
+| Neu starten | `sudo systemctl restart notenarchiv` |
+
+Sicherungen liegen in `~/notenarchiv-sicherungen` (die letzten 14). Damit sie einen Plattendefekt überleben,
+regelmäßig auf einen USB-Stick/eine externe Platte kopieren oder `SICHERUNG_ZIEL` in
+`/etc/systemd/system/notenarchiv-sicherung.service` auf einen anderen Datenträger setzen.
 
 ## Daten
 
