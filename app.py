@@ -434,10 +434,10 @@ def anmelden():
 @login_required
 def abmelden():
     logout_user()
-    antwort = redirect(url_for("anmelden"))
-    # Offline gespeicherte Noten vom Gerät entfernen (geteilte Tablets)
-    antwort.headers["Clear-Site-Data"] = '"cache", "storage"'
-    return antwort
+    # Die offline gespeicherten Noten löscht die Seite selbst vor dem Abmelden (base.html).
+    # Kein Clear-Site-Data mehr: Chrome durchsucht dafür den ganzen Browser-Cache des Geräts –
+    # auf Handys dauert das teils minutenlang, die Seite scheint dann zu hängen.
+    return redirect(url_for("anmelden"))
 
 
 @app.route("/passwort", methods=["GET", "POST"])

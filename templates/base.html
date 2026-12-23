@@ -115,10 +115,38 @@
         if (fenster.showModal) { fenster.showModal(); fenster.querySelector("[data-abmelde-nein]").focus(); }
         else if (confirm("Möchtest du dich wirklich abmelden?")) abmelden();   // sehr alte Browser
       });
-      function abmelden() {
+      // Offline gespeicherte Noten vom Gerät löschen (geteilte Tablets) – gezielt und mit Zeitgrenze,
+      // damit das Abmelden nie hängen bleibt (früher per Clear-Site-Data, das auf Handys minutenlang dauern kann)
+      async function aufraeumen() {
+        try {
+          Object.keys(localStorage).filter(k => k.startsWith("notenarchiv")).forEach(k => localStorage.removeItem(k));
+          sessionStorage.clear();
+        } catch (x) { /* egal */ }
+        const arbeit = (async () => {
+          try {
+            if ("caches" in window) {
+              const namen = await caches.keys();
+              await Promise.all(namen.filter(n => n.startsWith("notenarchiv")).map(n => caches.delete(n)));
+            }
+          } catch (x) { /* egal */ }
+          try {
+            if (navigator.serviceWorker) {
+              const sw = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(sw.map(r => r.unregister()));
+            }
+          } catch (x) { /* egal */ }
+        })();
+        await Promise.race([arbeit, new Promise(ok => setTimeout(ok, 2500))]);
+      }
+      async function abmelden() {
+        if (form.dataset.bestaetigt) return;                // doppeltes Tippen
         form.dataset.bestaetigt = "1";
         if (fenster.open) fenster.close();
-        if (form.requestSubmit) form.requestSubmit(); else form.submit();
+        const knopf = form.querySelector("button");
+        knopf.disabled = true;
+        knopf.textContent = "Abmelden …";
+        await aufraeumen();
+        form.submit();                                       // löst kein weiteres submit-Ereignis aus
       }
       fenster.querySelector("[data-abmelde-ja]").addEventListener("click", abmelden);
       fenster.querySelector("[data-abmelde-nein]").addEventListener("click", () => fenster.close());

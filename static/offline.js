@@ -155,13 +155,5 @@ export async function einrichten(statusEl) {
 }
 
 // Beim Abmelden die gespeicherten Noten vom Gerät löschen (geteilte Tablets)
-export function abmeldenVorbereiten() {
-  document.querySelectorAll('form[action$="/abmelden"]').forEach(f => f.addEventListener("submit", async e => {
-    if (e.defaultPrevented || f.dataset.geleert || !("caches" in window)) return;   // abgebrochen
-    e.preventDefault();
-    try { await Promise.all([caches.delete(NOTEN), caches.delete(APP), caches.delete(BILDER)]); } catch (err) { /* egal */ }
-    try { localStorage.removeItem(AUSSTEHEND); } catch (err) { /* egal */ }
-    f.dataset.geleert = "1";
-    f.submit();
-  }));
-}
+// Das Aufräumen erledigt jetzt das Abmelde-Fenster in base.html (für alle Seiten gleich, mit Zeitgrenze).
+export function abmeldenVorbereiten() {}
