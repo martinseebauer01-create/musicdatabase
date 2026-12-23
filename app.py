@@ -215,6 +215,9 @@ def db_init():
     # Notenerkennung: MusicXML neben der PDF; alle vorhandenen Stimmen kommen in die Warteschlange
     if "musicxml" not in spalten:
         con.execute("ALTER TABLE stimmen ADD COLUMN musicxml TEXT")
+    if "musicxml_pruefung" not in spalten:   # '' offen | ok | abweichend  (MusicXML mit der PDF verglichen)
+        con.execute("ALTER TABLE stimmen ADD COLUMN musicxml_pruefung TEXT NOT NULL DEFAULT ''")
+        con.execute("ALTER TABLE stimmen ADD COLUMN musicxml_notiz TEXT NOT NULL DEFAULT ''")
     if "omr_status" not in spalten:   # wartet | laeuft | fertig | fehler | manuell
         con.execute("ALTER TABLE stimmen ADD COLUMN omr_status TEXT NOT NULL DEFAULT 'wartet'")
     if "omr_meldung" not in spalten:
@@ -345,6 +348,8 @@ def _kontext():
     if current_user.is_authenticated and current_user.ist_archivar:
         offen = eins("""SELECT COUNT(*) n FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
                         WHERE s.geprueft=0 AND st.geloescht IS NULL""")["n"]
+        if funktion("omr"):
+            offen += musicxml_offen_anzahl()
     server = None
     if current_user.is_authenticated and current_user.ist_admin and request.endpoint != "server_zustand":
         try:   # Ampel für die Navigation, höchstens einmal pro Minute neu berechnet
@@ -1061,7 +1066,75 @@ def pruefen():
                          if stimme_schluessel(r["stimme"]) == stimme_schluessel(e["stimme"])]
             if vorhanden:
                 doppelt[e["id"]] = vorhanden
-    return render_template("pruefen.html", eintraege=eintraege, bekannte=bekannte_stimmen(), doppelt=doppelt)
+    return render_template("pruefen.html", eintraege=eintraege, bekannte=bekannte_stimmen(), doppelt=doppelt,
+                           mxl_offen=musicxml_liste("") if funktion("omr") else [],
+                           mxl_abweichend=musicxml_liste("abweichend") if funktion("omr") else [])
+
+
+MXL_PRUEF_SQL = """FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                   WHERE s.musicxml IS NOT NULL AND s.omr_status IN ('fertig','manuell')
+                     AND st.geloescht IS NULL AND s.musicxml_pruefung=?"""
+
+
+def musicxml_offen_anzahl():
+    return eins("SELECT COUNT(*) n " + MXL_PRUEF_SQL, "")["n"]
+
+
+def musicxml_liste(pruefung):
+    return alle("SELECT s.*, st.titel " + MXL_PRUEF_SQL + " ORDER BY st.titel COLLATE NOCASE, s.id", pruefung)
+
+
+@app.route("/stimme/<int:sid>/musicxml.xml")
+@login_required
+def stimme_musicxml_text(sid):
+    """MusicXML unkomprimiert für die Anzeige im Browser (OpenSheetMusicDisplay)."""
+    row = stimme_mit_zugriff(sid)
+    pfad = os.path.join(MXL_ORDNER, row["musicxml"] or "")
+    if not row["musicxml"] or not os.path.exists(pfad):
+        abort(404)
+    with open(pfad, "rb") as f:
+        inhalt = f.read()
+    try:
+        xml = omr_noten._partitur_xml(inhalt) if inhalt[:2] == b"PK" else inhalt
+    except Exception:
+        abort(404)
+    antwort = Response(xml, mimetype="application/xml")
+    antwort.headers["Cache-Control"] = "private, no-cache"
+    return antwort
+
+
+@app.route("/stimme/<int:sid>/vergleich", methods=["GET", "POST"])
+@login_required
+@funktion_noetig("omr")
+def musicxml_vergleich(sid):
+    """PDF und erkannte Noten nebeneinander: Archivar bestätigt, dass die MusicXML stimmt (oder nicht)."""
+    row = stimme_mit_zugriff(sid)
+    if request.method == "POST":
+        if not current_user.ist_archivar:
+            abort(403)
+        aktion = request.form.get("aktion")
+        if aktion in ("ok", "abweichend", "offen"):
+            db().execute("UPDATE stimmen SET musicxml_pruefung=?, musicxml_notiz=? WHERE id=?",
+                         ("" if aktion == "offen" else aktion, request.form.get("notiz", "").strip()[:500], sid))
+            db().commit()
+            flash({"ok": "Als übereinstimmend markiert.", "abweichend": "Als abweichend markiert – bitte in MuseScore "
+                   "korrigieren und die korrigierte Fassung hochladen.", "offen": "Prüfung zurückgesetzt."}[aktion], "ok")
+        if request.form.get("weiter"):
+            naechste = eins("SELECT s.id " + MXL_PRUEF_SQL + " AND s.id<>? ORDER BY st.titel COLLATE NOCASE, s.id", "", sid)
+            if naechste:
+                return redirect(url_for("musicxml_vergleich", sid=naechste["id"]))
+            return redirect(url_for("pruefen") + "#musicxml")
+        return redirect(url_for("musicxml_vergleich", sid=sid))
+    if not row["musicxml"]:
+        abort(404)
+    auffaellig = []
+    try:
+        with open(os.path.join(MXL_ORDNER, row["musicxml"]), "rb") as f:
+            auffaellig = omr_noten.takte_pruefen(f.read())[1]
+    except Exception:
+        pass
+    weitere = musicxml_offen_anzahl() - (1 if row["musicxml_pruefung"] == "" else 0)
+    return render_template("vergleich.html", s=row, auffaellig=auffaellig, weitere=weitere)
 
 
 @app.route("/stimme/<int:sid>", methods=["GET", "POST"])
@@ -1175,8 +1248,10 @@ def omr_verarbeiten(ausgabe=None, stopp=None, max_anzahl=None):
                 status, meldung = "fehler", f"Unerwarteter Fehler: {e}"[:300]
             # Stimme könnte inzwischen gelöscht oder von Hand ersetzt worden sein
             if eins("SELECT 1 FROM stimmen WHERE id=? AND omr_status='laeuft'", r["id"]):
-                db().execute("UPDATE stimmen SET omr_status=?, omr_meldung=?, musicxml=COALESCE(?, musicxml) WHERE id=?",
-                             (status, meldung, name, r["id"]))
+                db().execute("""UPDATE stimmen SET omr_status=?, omr_meldung=?, musicxml=COALESCE(?, musicxml),
+                                musicxml_pruefung=CASE WHEN ? IS NULL THEN musicxml_pruefung ELSE '' END,
+                                musicxml_notiz=CASE WHEN ? IS NULL THEN musicxml_notiz ELSE '' END WHERE id=?""",
+                             (status, meldung, name, name, name, r["id"]))
             db().commit()
             musicxml_aufraeumen()
             n += 1
@@ -1242,7 +1317,8 @@ def stimme_musicxml(sid):
                 with open(os.path.join(MXL_ORDNER, name), "wb") as fh:
                     fh.write(inhalt)
                 bericht = omr_noten.pruefbericht(inhalt)
-                db().execute("UPDATE stimmen SET musicxml=?, omr_status='manuell', omr_meldung=? WHERE id=?", (name, bericht, sid))
+                db().execute("""UPDATE stimmen SET musicxml=?, omr_status='manuell', omr_meldung=?,
+                                musicxml_pruefung='', musicxml_notiz='' WHERE id=?""", (name, bericht, sid))
                 db().commit()
                 musicxml_aufraeumen()
                 flash("MusicXML-Datei gespeichert." + (f" {bericht}" if bericht else ""), "ok")

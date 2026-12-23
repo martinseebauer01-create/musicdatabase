@@ -143,6 +143,12 @@ und Trio), werden sie zu einer Stimme zusammengefügt.
   300 dpi, Graustufen). Die korrigierte Fassung aus MuseScore (*Exportieren → MusicXML*) bei der Stimme hochladen –
   sie ersetzt die erkannte. „Noten neu erkennen“ startet die Erkennung erneut.
 - Auf PythonAnywhere ist Audiveris nicht verfügbar; die Stimmen warten dort einfach.
+- **Ansehen und mit der PDF vergleichen:** Jede erkannte (oder hochgeladene) MusicXML erscheint unter „Prüfen“ in
+  *MusicXML mit der PDF vergleichen*. Die Vergleichsseite zeigt links die PDF, rechts die erkannten Noten als Notenbild
+  (mit [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org/), Taktnummern, Zoom). Rhythmisch auffällige Takte sind
+  gelb hinterlegt; ein Tipp auf „Takt 31“ springt hin. Dann *✔ Stimmt überein* oder *✘ Weicht ab* (mit Notiz) – auf
+  Wunsch geht es gleich zur nächsten Stimme. Abweichende Stimmen in MuseScore korrigieren und hochladen; jede neue
+  Fassung muss wieder verglichen werden. Auf der Stimmenseite: *Ansehen & mit PDF vergleichen*.
 - **Klappt die Erkennung auf dem Server nicht?** `bash linux/omr_pruefen.sh` zeigt Speicher, Installation, Protokoll,
   die letzten Fehlermeldungen und macht einen Probelauf mit vollständiger Audiveris-Ausgabe (ändert nichts).
 - Meldung „Unable to load library 'gtk-3'“: Audiveris braucht auch ohne Bildschirm die Bibliothek GTK 3.

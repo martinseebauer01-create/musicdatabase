@@ -518,3 +518,41 @@ table.zustand small { color: var(--grau); }
 .etikett.ohne-anmeldung { background: #ece9df; color: var(--grau); font-size: .75rem; font-weight: 400; vertical-align: middle; }
 .neuer-musikant summary small { margin-left: .4rem; }
 .musikant-loeschen { margin: -.6rem 0 1rem; text-align: right; }
+
+/* ---------------------------------------------------------------- MusicXML ↔ PDF vergleichen */
+.vergleich-kopf { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
+.vergleich-kopf h1 { margin: .2rem 0; }
+.vergleich-kopf .zurueck { margin: 0; }
+.vergleich-status { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .2rem 0 .6rem; }
+.ansicht-wahl { display: flex; gap: 0; margin-bottom: .6rem; }
+.ansicht-wahl button { border-radius: 0; }
+.ansicht-wahl button:first-child { border-radius: 4px 0 0 4px; }
+.ansicht-wahl button:last-child { border-radius: 0 4px 4px 0; }
+.ansicht-wahl button[aria-pressed="true"] { background: var(--blau); color: #fff; border-color: var(--blau); }
+.auffaellig { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.takt-knopf { padding: .15rem .55rem; font-size: .85rem; border-color: #e0b44c; background: #fff6dc; }
+.vergleich { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+.vergleich[data-ansicht="pdf"] { grid-template-columns: 1fr; }
+.vergleich[data-ansicht="pdf"] .vergleich-noten, .vergleich[data-ansicht="noten"] .vergleich-pdf { display: none; }
+.vergleich[data-ansicht="noten"] { grid-template-columns: 1fr; }
+.vergleich section { background: var(--karte, #fff); border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: .6rem; min-width: 0; }
+.vergleich h2 { font-size: 1.05rem; margin: 0 0 .5rem; display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-family: inherit; }
+.vergleich iframe { width: 100%; height: 78vh; border: 1px solid var(--linie); border-radius: 4px; background: #fff; }
+.noten-rahmen { height: 78vh; overflow: auto; border: 1px solid var(--linie); border-radius: 4px; background: #fff; position: relative; }
+.noten-rahmen [data-noten] { position: relative; min-height: 100%; }
+.noten-rahmen .laden { padding: 2rem; text-align: center; color: var(--grau); }
+.zoom-knoepfe { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; font-weight: 400; }
+.zoom-knoepfe button { padding: .1rem .55rem; }
+.takt-markierung { position: absolute; background: rgba(255, 196, 0, .28); border: 2px solid rgba(214, 140, 0, .8);
+  border-radius: 4px; pointer-events: auto; }
+.takt-markierung.blinkt { animation: takt-blinken 1.2s ease 2; }
+@keyframes takt-blinken { 50% { background: rgba(255, 120, 0, .55); } }
+.pruef-entscheidung { margin-top: 1rem; display: grid; gap: .6rem; }
+.pruef-entscheidung label { display: flex; flex-direction: column; gap: .2rem; }
+.pruef-entscheidung label.haken { flex-direction: row; align-items: center; }
+.entscheidung-knoepfe { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.entscheidung-knoepfe .absage { border-color: var(--rot); color: var(--rot); }
+.mxl-liste { list-style: none; padding: 0; margin: .4rem 0 0; }
+.mxl-liste li { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; padding: .45rem 0; border-bottom: 1px solid #0001; }
+.mxl-liste li small { color: var(--grau); }
+@media (max-width: 800px) { .vergleich iframe, .noten-rahmen { height: 70vh; } }

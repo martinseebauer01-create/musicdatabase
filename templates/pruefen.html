@@ -2,8 +2,34 @@
 {% block titel %}Prüfen{% endblock %}
 {% block inhalt %}
 <h1>Erkannte Daten prüfen</h1>
+{% if mxl_offen or mxl_abweichend %}
+<section class="karte" id="musicxml">
+  <h2>🎼 MusicXML mit der PDF vergleichen {% if mxl_offen %}<span class="etikett gelb">{{ mxl_offen|length }} offen</span>{% endif %}</h2>
+  <p class="hinweis">Die Notenerkennung macht Fehler. Sieh dir die erkannten Noten neben dem Original an und bestätige,
+    ob sie übereinstimmen. Auffällige Takte sind farbig markiert.</p>
+  {% if mxl_offen %}
+    <p><a class="knopf primaer" href="{{ url_for('musicxml_vergleich', sid=mxl_offen[0].id) }}">Vergleich starten</a></p>
+    <ul class="mxl-liste">
+      {% for e in mxl_offen %}
+      <li><a href="{{ url_for('musicxml_vergleich', sid=e.id) }}"><b>{{ e.titel }}</b> – {{ e.stimme or 'ohne Stimme' }}</a>
+        {% if e.omr_status == 'manuell' %}<span class="etikett">von Hand hochgeladen</span>{% endif %}
+        {% if e.omr_meldung %}<small>{{ e.omr_meldung }}</small>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if mxl_abweichend %}
+    <h3>Weicht ab – in MuseScore korrigieren</h3>
+    <ul class="mxl-liste">
+      {% for e in mxl_abweichend %}
+      <li><a href="{{ url_for('musicxml_vergleich', sid=e.id) }}"><b>{{ e.titel }}</b> – {{ e.stimme or 'ohne Stimme' }}</a>
+        <span class="etikett rot">weicht ab</span>{% if e.musicxml_notiz %}<small>„{{ e.musicxml_notiz }}“</small>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>
+{% endif %}
 {% if not eintraege %}
-  <div class="karte leer">Alles geprüft. <a href="{{ url_for('einlesen') }}">Weitere Noten einlesen</a></div>
+  <div class="karte leer">Alle erkannten Angaben geprüft. <a href="{{ url_for('einlesen') }}">Weitere Noten einlesen</a></div>
 {% else %}
 <p class="hinweis">Kontrolliere die automatisch gelesenen Angaben, korrigiere sie bei Bedarf und übernimm sie.
   Gleicher Titel = gleiches Stück: alle Stimmen eines Stücks werden darunter zusammengefasst.

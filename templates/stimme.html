@@ -29,7 +29,12 @@
         {% if s.omr_meldung %}<small>{{ s.omr_meldung }}</small>{% endif %}
       </p>
       {% endif %}
-      {% if s.musicxml %}<p><a class="knopf" href="{{ url_for('stimme_musicxml', sid=s.id) }}">MusicXML herunterladen</a></p>{% endif %}
+      {% if s.musicxml %}<p>
+        {% if funktion('omr') %}<a class="knopf primaer" href="{{ url_for('musicxml_vergleich', sid=s.id) }}">Ansehen &amp; mit PDF vergleichen</a>{% endif %}
+        <a class="knopf" href="{{ url_for('stimme_musicxml', sid=s.id) }}">MusicXML herunterladen</a>
+        {% if s.musicxml_pruefung == 'ok' %}<span class="etikett gruen">✔ verglichen, stimmt</span>
+        {% elif s.musicxml_pruefung == 'abweichend' %}<span class="etikett rot">✘ weicht ab</span>
+        {% else %}<span class="etikett gelb">noch nicht verglichen</span>{% endif %}</p>{% endif %}
       {% if funktion('omr') and not omr_programm %}<p class="hinweis">Die Notenerkennung (Audiveris) ist auf diesem Server nicht installiert.</p>{% endif %}
       <p class="hinweis">Automatisch erkannte Noten enthalten oft Fehler. Korrigierte Fassung aus MuseScore
         (<i>Datei → Exportieren → MusicXML</i>) hier hochladen – sie ersetzt die erkannte.</p>
