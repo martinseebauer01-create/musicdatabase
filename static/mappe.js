@@ -264,6 +264,7 @@ function kopfZeigen(gewechselt = false) {
     c.stimme + (c.wer.length ? ` (${c.wer.join(", ")})` : ""), c.id, false, k && c.id === k.id)));
   if (!st.kandidaten.length) wahl.append(new Option("keine Stimme für dich", ""));
   $("[data-wahl-info]").textContent = hinweis;
+  wahl.title = hinweis;
   const xml = $("[data-musicxml]");
   if (xml) {
     xml.hidden = !(k && k.musicxml);
