@@ -95,8 +95,36 @@ def _stimme_aus_match(m):
     return re.sub(r"\s+", " ", text).strip()
 
 
+_JUNIOR = re.compile(r"(?i)(?<![a-zäöüß])junior(?:[- ]?(?:stimme|part))?(?![a-zäöüß])")
+_OHNE_INSTRUMENT = re.compile(
+    r"\s*(?:(?P<pre>[1-4])\s*\.?\s*)?(?:(?:in\s+)?(?P<ton>Bb|B♭|Eb|E♭|Ab|Es|As|B|F|C|D|G|E))?\s*(?:(?P<post>[1-4])\s*)?")
+
+
 def finde_stimme(text):
-    """Liefert (stimme, anteil) – anteil = wie viel der Zeile die Stimmenangabe ausmacht."""
+    """Liefert (stimme, anteil) – anteil = wie viel der Zeile die Stimmenangabe ausmacht.
+    Junior-Stimmen (für Anfänger) sind eigene Stimmen: 'Junior Trompete in B' -> 'Trompete in B (Junior)',
+    ohne Instrument 'Junior 1 in B' -> 'Junior 1 in B'."""
+    treffer = _finde_stimme(text)
+    j = _JUNIOR.search(text or "")
+    if not j or (treffer and "junior" in treffer[0].casefold()):
+        return treffer
+    rest = re.sub(r"\s+", " ", (text[:j.start()] + " " + text[j.end():]).replace("()", "")).strip(" -–:")
+    laenge = max(len(text.strip()), 1)
+    innen = _finde_stimme(rest) if rest else None
+    if innen:
+        name = innen[0]
+        name = name[:-1] + ", Junior)" if name.endswith(")") else name + " (Junior)"
+        return name, min(1.0, (innen[1] * len(rest) + len(j.group(0))) / laenge)
+    m = _OHNE_INSTRUMENT.fullmatch(rest)
+    if m and rest:                          # Junior-Stimme ohne Instrument ("Junior 1 in B"); "Junior" allein zählt nicht
+        ton = m.group("ton")
+        name = "Junior" + (f" {m.group('pre') or m.group('post')}" if (m.group("pre") or m.group("post")) else "") \
+               + (f" in {_TONART.get(ton, ton)}" if ton else "")
+        return name, min(1.0, (len(j.group(0)) + len(rest)) / laenge)
+    return treffer
+
+
+def _finde_stimme(text):
     best = None
     for m in STIMME_RE.finditer(text):
         anteil = len(m.group(0).strip()) / max(len(text.strip()), 1)
@@ -178,7 +206,7 @@ def instrument_familie(stimme):
 
 def _stimme_merkmale(stimme):
     """'1. Klarinette in B (Melodie)' -> ('Klarinette', '1.', 'B', 'melodie'); leere Teile = nicht angegeben."""
-    m = STIMME_RE.search(stimme or "")
+    m = STIMME_RE.search(normalisiere_stimme(stimme))      # "Junior Trompete" -> "Trompete (Junior)"
     if not m:
         return None
     ton = m.group("ton1") or m.group("ton2") or ""
