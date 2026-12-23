@@ -1099,6 +1099,9 @@ def pruefen():
             flash(f"{n} Stimme(n) in den Papierkorb gelegt." if n else "Keine Stimme markiert.", "ok")
             return redirect(url_for("pruefen"))
         n, weg = 0, []
+        ids_ok = [sid for sid in request.form.getlist("ids", type=int) if request.form.get(f"ok_{sid}")]
+        betroffen = [r["stueck_id"] for r in alle(
+            f"SELECT stueck_id FROM stimmen WHERE id IN ({','.join('?' * len(ids_ok))})", *ids_ok)] if ids_ok else []
         for sid in request.form.getlist("ids", type=int):
             if not request.form.get(f"ok_{sid}"):
                 continue
@@ -1118,6 +1121,9 @@ def pruefen():
             if eins("SELECT 1 FROM stimmen WHERE id=?", sid):
                 stimme_in_papierkorb(sid)
         db().commit()
+        # eine sortierte PDF je Stück, auf die alle Stimmen verweisen (auch Stücke, aus denen etwas wegging)
+        gesamt_pdfs_speichern(betroffen + [r["stueck_id"] for r in alle(
+            f"SELECT stueck_id FROM stimmen WHERE id IN ({','.join('?' * len(ids_ok))})", *ids_ok)] if ids_ok else [])
         flash(f"{n} Stimme(n) übernommen." + (f" {len(set(weg))} doppelte Fassung(en) in den Papierkorb gelegt."
                                               if weg else ""), "ok")
         return redirect(url_for("pruefen"))
@@ -1688,6 +1694,7 @@ def aufteilen(sid):
         leere_stuecke_entfernen()
         db().commit()
         dateien_loeschen_falls_unbenutzt(alte_dateien)
+        gesamt_pdfs_speichern([row["stueck_id"]] + [r["stueck_id"] for r in bisher])
         flash(f"In {len(teile)} Stimme(n) aufgeteilt.", "ok")
         return redirect(url_for("stueck", stid=row["stueck_id"]))
     if row["quelldatei"]:
@@ -1814,30 +1821,45 @@ def _sammel_auftrennen(quelle, zeilen, stueck_id, alte_dateien):
 
 
 def gesamt_pdf_speichern(stid):
-    """Alle Stimmen des Stücks in Partiturordnung als eine gespeicherte PDF; neu gebaut, sobald sich eine
-    Stimme ändert (Name, Datei, hinzugekommen, gelöscht). Gibt den Dateinamen zurück."""
+    """Eine PDF je Stück: alle Stimmen in Partiturordnung. Jede Stimme verweist darauf (quelldatei + Seiten),
+    die ursprünglichen Scan-Dateien werden danach nicht mehr gebraucht und gelöscht. Neu gebaut, sobald sich
+    eine Stimme ändert (Name, Datei, hinzugekommen, gelöscht). Gibt den Dateinamen zurück."""
     st = eins("SELECT * FROM stuecke WHERE id=?", stid)
     stimmen = sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", stid))
     if not st or not stimmen:
         return None
     schluessel = hashlib.sha1("|".join(f"{s['id']}:{s['datei']}:{s['stimme']}" for s in stimmen).encode()).hexdigest()
-    if (st["gesamt_schluessel"] == schluessel and st["gesamt_datei"]
-            and os.path.exists(os.path.join(PDF_ORDNER, st["gesamt_datei"]))):
-        return st["gesamt_datei"]
-    writer = PdfWriter()
+    name = st["gesamt_datei"]
+    if not (st["gesamt_schluessel"] == schluessel and name and os.path.exists(os.path.join(PDF_ORDNER, name))):
+        writer = PdfWriter()
+        for s in stimmen:
+            writer.append(os.path.join(PDF_ORDNER, s["datei"]), outline_item=s["stimme"] or "Stimme")
+        name = uuid.uuid4().hex + ".pdf"
+        with open(os.path.join(PDF_ORDNER, name), "wb") as f:
+            writer.write(f)
+        db().execute("UPDATE stuecke SET gesamt_datei=?, gesamt_schluessel=? WHERE id=?", (name, schluessel, stid))
+    # Stimmen auf ihre Seiten in der Stück-PDF verweisen lassen
+    alte, seite = [st["gesamt_datei"]], 1
+    beschriftung = dateiname_sicher(st["titel"]) + " - alle Stimmen.pdf"
     for s in stimmen:
-        writer.append(os.path.join(PDF_ORDNER, s["datei"]), outline_item=s["stimme"] or "Stimme")
-    name = uuid.uuid4().hex + ".pdf"
-    with open(os.path.join(PDF_ORDNER, name), "wb") as f:
-        writer.write(f)
-    db().execute("UPDATE stuecke SET gesamt_datei=?, gesamt_schluessel=? WHERE id=?", (name, schluessel, stid))
+        n = seitenzahl(s["datei"])
+        seiten = f"{seite}-{seite + n - 1}"
+        if s["quelldatei"] != name or s["seiten"] != seiten:
+            alte.append(s["quelldatei"])
+            db().execute("UPDATE stimmen SET quelldatei=?, seiten=?, originalname=? WHERE id=?",
+                         (name, seiten, f"{beschriftung} (S. {seite}–{seite + n - 1})", s["id"]))
+        seite += n
     db().commit()
-    if st["gesamt_datei"] and st["gesamt_datei"] != name:
-        try:
-            os.remove(os.path.join(PDF_ORDNER, st["gesamt_datei"]))
-        except OSError:
-            pass
+    dateien_loeschen_falls_unbenutzt([a for a in alte if a and a != name])   # alte Scans, frühere Stück-PDF
     return name
+
+
+def gesamt_pdfs_speichern(stueck_ids):
+    for stid in {i for i in stueck_ids if i}:
+        try:
+            gesamt_pdf_speichern(stid)
+        except Exception as e:                 # beschädigte Datei o.ä.: Speichern der Stimmen nicht verhindern
+            app.logger.warning("Stück-PDF %s nicht gespeichert: %s", stid, e)
 
 
 def stueck_auftrennen(stid):

@@ -49,6 +49,9 @@ Anmelden ein eigenes Passwort vergeben, bevor er etwas anderes öffnen kann. In 
    Sammel-PDFs, in denen noch mehrere Stimmen stecken, werden aufgetrennt (neue Stimmen erscheinen unter Prüfen),
    und alle Stimmen des Stücks werden in Partiturordnung als eine PDF gespeichert. Namen werden dabei nicht neu
    erkannt, von Hand Aufgeteiltes bleibt.
+   **Eine PDF je Stück:** Beim Übernehmen unter Prüfen, beim Aufteilen und mit diesem Knopf werden alle Stimmen eines
+   Stücks sortiert in eine PDF gelegt; jede Stimme verweist auf ihre Seiten darin („Stück - alle Stimmen.pdf (S. 3–4)“).
+   Die ursprünglichen Scan-Dateien werden danach gelöscht. Aufteilen arbeitet dann auf dieser Stück-PDF.
 3. **Musikanten** – jedem Musikanten seine Instrumente geben (z. B. „Posaune“).
    In der **Mappe** bekommt jeder bei der Freigabe eine Standard-Stimme (z. B. „1. Posaune“), unter **Besetzung**
    lassen sich Abweichungen je Stück eintragen (z. B. bei „Ein Leben lang“ „2. Tenorhorn“). Der Musikant sieht diese
