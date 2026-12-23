@@ -21,15 +21,12 @@
   </div>
 </div>
 
-{% if auffaellig %}
-<p class="auffaellig">
+<p class="auffaellig" data-auffaellig-zeile {{ 'hidden' if not auffaellig }}>
   <b>Rhythmisch auffällig</b> (Notenwerte passen nicht zur Taktart – oft übersehene Noten, Triolen oder Punkte):
-  {% for t in auffaellig %}<button type="button" class="takt-knopf" data-takt="{{ t }}">Takt {{ t }}</button>{% endfor %}
+  <span data-auffaellig>{% for t in auffaellig %}<button type="button" class="takt-knopf" data-takt="{{ t }}">Takt {{ t }}</button>{% endfor %}</span>
 </p>
-{% else %}
-<p class="hinweis">Die automatische Rhythmusprüfung hat keine auffälligen Takte gefunden. Vergleiche trotzdem Tonhöhen,
-  Vorzeichen, Wiederholungen und Pausen mit der PDF.</p>
-{% endif %}
+<p class="hinweis" data-alles-stimmig {{ 'hidden' if auffaellig }}>Die automatische Rhythmusprüfung findet keine auffälligen
+  Takte. Vergleiche trotzdem Tonhöhen, Vorzeichen, Wiederholungen und Pausen mit der PDF.</p>
 
 <div class="vergleich" data-vergleich data-ansicht="beide">
   <section class="vergleich-pdf">
@@ -39,11 +36,52 @@
   <section class="vergleich-noten">
     <h2>Erkannte Noten (MusicXML)
       <span class="zoom-knoepfe">
+        {% if current_user.ist_archivar %}<button type="button" class="bearbeiten-knopf" data-bearbeiten aria-pressed="false">✏️ Korrigieren</button>{% endif %}
         <button type="button" data-zoom="-1" title="Kleiner" aria-label="Kleiner">−</button>
         <span data-zoom-wert>75 %</span>
         <button type="button" data-zoom="1" title="Größer" aria-label="Größer">＋</button>
       </span>
     </h2>
+    {% if current_user.ist_archivar %}
+    <div class="editor-leiste" data-editor-leiste hidden>
+      <div class="editor-info" data-editor-info title="Am PC: ← → nächste Note · ↑ ↓ Tonhöhe (mit Umschalt: Oktave) · 1 2 4 8 6 Notenwert · . Punkt · 3 Triole · P Pause · B / N / # Vorzeichen · Entf entfernen · Strg+Z rückgängig">Tippe auf eine Note oder Pause.</div>
+      <div class="editor-gruppen">
+        <div class="editor-gruppe" aria-label="Tonhöhe">
+          <button type="button" data-tun="hoch" title="Einen Ton höher (Pfeil hoch)">▲</button>
+          <button type="button" data-tun="runter" title="Einen Ton tiefer (Pfeil runter)">▼</button>
+          <button type="button" data-tun="okt-hoch" title="Oktave höher (Umschalt + Pfeil hoch)">8va▲</button>
+          <button type="button" data-tun="okt-runter" title="Oktave tiefer (Umschalt + Pfeil runter)">8va▼</button>
+        </div>
+        <div class="editor-gruppe" aria-label="Vorzeichen">
+          <button type="button" data-tun="b" title="b (Taste B)">♭</button>
+          <button type="button" data-tun="auf" title="Auflösungszeichen (Taste N)">♮</button>
+          <button type="button" data-tun="kreuz" title="Kreuz (Taste #)">♯</button>
+        </div>
+        <div class="editor-gruppe" aria-label="Notenwert">
+          <button type="button" data-wert="whole" title="Ganze (Taste 1)">𝅝</button>
+          <button type="button" data-wert="half" title="Halbe (Taste 2)">𝅗𝅥</button>
+          <button type="button" data-wert="quarter" title="Viertel (Taste 4)">♩</button>
+          <button type="button" data-wert="eighth" title="Achtel (Taste 8)">♪</button>
+          <button type="button" data-wert="16th" title="Sechzehntel (Taste 6)">𝅘𝅥𝅯</button>
+          <button type="button" data-tun="punkt" title="Punkt (Taste .)">•</button>
+          <button type="button" data-tun="triole" title="Triole aus dieser und den 2 folgenden Noten (Taste 3)">³</button>
+        </div>
+        <div class="editor-gruppe" aria-label="Note">
+          <button type="button" data-tun="pause" title="Note ↔ Pause (Taste P)">𝄽 / ♩</button>
+          <button type="button" data-tun="einfuegen" title="Gleiche Note dahinter einfügen (Taste I)">＋ Note</button>
+          <button type="button" data-tun="akkord" title="Akkordton darüber hinzufügen">＋ Akkord</button>
+          <button type="button" data-tun="entfernen" class="gefahr" title="Note ganz entfernen (Entf)">✕</button>
+        </div>
+        <div class="editor-gruppe" aria-label="Verlauf">
+          <button type="button" data-tun="zurueck" title="Rückgängig (Strg+Z)">↶</button>
+          <button type="button" data-tun="vor" title="Wiederholen (Strg+Y)">↷</button>
+        </div>
+        <button type="button" class="primaer editor-speichern-knopf" data-speichern disabled>Speichern</button>
+      </div>
+      <div class="editor-stand-zeile"><span class="editor-stand" data-editor-stand></span>
+        <button type="button" class="link" data-verwerfen hidden>Änderungen verwerfen</button></div>
+    </div>
+    {% endif %}
     <div class="noten-rahmen" data-noten-rahmen>
       <p class="laden" data-laden>Noten werden gezeichnet …</p>
       <div data-noten></div>
@@ -52,7 +90,7 @@
 </div>
 
 {% if current_user.ist_archivar %}
-<form method="post" class="karte pruef-entscheidung">
+<form method="post" class="karte pruef-entscheidung" data-entscheidung>
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <label>Notiz (optional) <input name="notiz" value="{{ s.musicxml_notiz }}" maxlength="500"
          placeholder="z. B. Takt 12–16: Triolen fehlen; 2. Ende falsch"></label>
@@ -64,107 +102,191 @@
     {% else %}<input type="hidden" name="weiter" value="1">{% endif %}
     {% if s.musicxml_pruefung %}<button name="aktion" value="offen" class="link">Prüfung zurücksetzen</button>{% endif %}
   </div>
-  <p class="hinweis">Weicht sie ab: <a href="{{ url_for('stimme_musicxml', sid=s.id) }}">MusicXML herunterladen</a>, in
-    MuseScore korrigieren (<i>Datei → Exportieren → MusicXML</i>) und unter
-    <a href="{{ url_for('stimme_bearbeiten', sid=s.id) }}">Stimme bearbeiten</a> hochladen – dann hier erneut vergleichen.</p>
+  <p class="hinweis">Kleine Fehler korrigierst du direkt mit <b>✏️ Korrigieren</b>. Für größere Umbauten:
+    <a href="{{ url_for('stimme_musicxml', sid=s.id) }}">MusicXML herunterladen</a>, in MuseScore korrigieren
+    (<i>Datei → Exportieren → MusicXML</i>) und unter <a href="{{ url_for('stimme_bearbeiten', sid=s.id) }}">Stimme bearbeiten</a> hochladen.</p>
 </form>
+{% if s.musicxml_original %}
+<form method="post" action="{{ url_for('stimme_musicxml', sid=s.id) }}" class="original-zurueck"
+      data-frage="Alle Korrekturen verwerfen und die ursprünglich erkannte Fassung wiederherstellen?"
+      data-frage-titel="Erkannte Fassung wiederherstellen?" data-frage-ja="Wiederherstellen">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="original">
+  <input type="hidden" name="zurueck" value="{{ url_for('musicxml_vergleich', sid=s.id) }}">
+  <button class="link">Ursprünglich erkannte Fassung wiederherstellen</button>
+</form>
+{% endif %}
 {% endif %}
 
 <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js"></script>
-<script>
-(async function () {
-  const rahmen = document.querySelector("[data-noten-rahmen]");
-  const ziel = document.querySelector("[data-noten]");
-  const laden = document.querySelector("[data-laden]");
-  const auffaellig = new Set({{ auffaellig|tojson }}.map(String));
-  const vergleich = document.querySelector("[data-vergleich]");
+<script type="module">
+import { NotenEditor } from "{{ url_for('static', filename='noten_editor.js') }}";
 
-  // Ansicht: nebeneinander / nur PDF / nur Noten (auf dem Handy standardmäßig nur Noten)
-  const knoepfe = document.querySelectorAll("[data-ansicht]:not([data-vergleich])");
-  function ansicht(wert) {
-    vergleich.dataset.ansicht = wert;
-    knoepfe.forEach(k => k.setAttribute("aria-pressed", String(k.dataset.ansicht === wert)));
-    if (osmd && wert !== "pdf") neuZeichnen();
-  }
-  knoepfe.forEach(k => k.addEventListener("click", () => ansicht(k.dataset.ansicht)));
+const $ = s => document.querySelector(s);
+const rahmen = $("[data-noten-rahmen]"), laden = $("[data-laden]"), vergleich = $("[data-vergleich]");
+const leiste = $("[data-editor-leiste]");
+const WERT_NAMEN = { whole: "Ganze", half: "Halbe", quarter: "Viertel", eighth: "Achtel", "16th": "Sechzehntel", "32nd": "32tel" };
+let editor = null, gespeichert = null;
 
-  let osmd = null, zoom = 0.75;
-  const kaesten = {};          // Takt-Nummer -> Markierung (zum Hinspringen)
-  if (!window.opensheetmusicdisplay) {
-    laden.textContent = "Die Notendarstellung konnte nicht geladen werden (keine Internetverbindung?).";
-    return;
-  }
-  try {
-    const r = await fetch("{{ url_for('stimme_musicxml_text', sid=s.id) }}", {cache: "no-store"});
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const xml = await r.text();
-    osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(ziel, {
-      autoResize: false, backend: "svg", drawTitle: false, drawSubtitle: false, drawComposer: false,
-      drawLyricist: false, drawPartNames: false, drawMeasureNumbers: true, measureNumberInterval: 1,
-      drawingParameters: "default",
-    });
-    await osmd.load(xml);
-    window.notenAnzeige = osmd;          // zum Nachsehen in den Entwicklerwerkzeugen
-    laden.hidden = true;
-    neuZeichnen();
-  } catch (e) {
-    laden.hidden = false;
-    laden.textContent = "Die MusicXML-Datei lässt sich nicht darstellen: " + e.message;
-    console.error(e);
-  }
+// Ansicht: nebeneinander / nur PDF / nur Noten (auf schmalen Bildschirmen zuerst nur Noten)
+const ansichtKnoepfe = document.querySelectorAll(".ansicht-wahl [data-ansicht]");
+function ansicht(wert) {
+  vergleich.dataset.ansicht = wert;
+  ansichtKnoepfe.forEach(k => k.setAttribute("aria-pressed", String(k.dataset.ansicht === wert)));
+  if (editor && wert !== "pdf") editor.neuZeichnen();
+}
+ansichtKnoepfe.forEach(k => k.addEventListener("click", () => ansicht(k.dataset.ansicht)));
 
-  function neuZeichnen() {
-    if (!osmd) return;
-    osmd.zoom = zoom;
-    osmd.render();
-    markieren();
-    document.querySelector("[data-zoom-wert]").textContent = Math.round(zoom * 100) + " %";
-  }
-
-  // Auffällige Takte farbig hinterlegen (Positionen aus der gezeichneten Partitur)
-  function markieren() {
-    ziel.querySelectorAll(".takt-markierung").forEach(m => m.remove());
-    for (const k in kaesten) delete kaesten[k];
-    if (!auffaellig.size) return;
-    const svg = ziel.querySelector("svg");
-    if (!svg) return;
-    const r0 = ziel.getBoundingClientRect(), r1 = svg.getBoundingClientRect();
-    const basisX = r1.left - r0.left, basisY = r1.top - r0.top;
-    const faktor = 10 * osmd.zoom;
-    for (const spalte of osmd.GraphicSheet.MeasureList) {
-      for (const m of spalte) {
-        if (!m || !auffaellig.has(String(m.MeasureNumber))) continue;
-        const ps = m.PositionAndShape;
-        const k = document.createElement("div");
-        k.className = "takt-markierung";
-        k.title = "Takt " + m.MeasureNumber + ": rhythmisch auffällig";
-        k.style.left = basisX + (ps.AbsolutePosition.x + ps.BorderLeft) * faktor + "px";
-        k.style.top = basisY + (ps.AbsolutePosition.y + ps.BorderTop - 1) * faktor + "px";
-        k.style.width = (ps.BorderRight - ps.BorderLeft) * faktor + "px";
-        k.style.height = (ps.BorderBottom - ps.BorderTop + 2) * faktor + "px";
-        ziel.appendChild(k);
-        kaesten[m.MeasureNumber] = kaesten[m.MeasureNumber] || k;
-      }
-    }
-  }
-
-  document.querySelectorAll("[data-zoom]").forEach(b => b.addEventListener("click", () => {
-    zoom = Math.min(2, Math.max(0.5, Math.round((zoom + 0.15 * Number(b.dataset.zoom)) * 100) / 100));
-    neuZeichnen();
+function auffaelligZeigen(liste) {
+  const ort = $("[data-auffaellig]");
+  ort.replaceChildren(...liste.map(t => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "takt-knopf"; b.dataset.takt = t; b.textContent = "Takt " + t;
+    return b;
   }));
-  document.querySelectorAll("[data-takt]").forEach(b => b.addEventListener("click", () => {
-    if (vergleich.dataset.ansicht === "pdf") ansicht("beide");
-    const k = kaesten[b.dataset.takt];
-    if (!k) return;
-    rahmen.scrollTo({top: k.offsetTop - 40, behavior: "smooth"});
-    k.classList.remove("blinkt"); void k.offsetWidth; k.classList.add("blinkt");
-  }));
-  // Auf schmalen Bildschirmen nebeneinander zu eng: dort zuerst nur die Noten
-  if (matchMedia("(max-width: 800px)").matches) ansicht("noten");
-  let breite = rahmen.clientWidth;
-  addEventListener("resize", () => {
-    if (Math.abs(rahmen.clientWidth - breite) > 40) { breite = rahmen.clientWidth; neuZeichnen(); }
+  $("[data-auffaellig-zeile]").hidden = !liste.length;
+  $("[data-alles-stimmig]").hidden = !!liste.length;
+}
+$("[data-auffaellig]").addEventListener("click", e => {
+  const b = e.target.closest("[data-takt]");
+  if (!b || !editor) return;
+  if (vergleich.dataset.ansicht === "pdf") ansicht("beide");
+  const k = editor.kaesten[b.dataset.takt];
+  if (!k) return;
+  rahmen.scrollTo({ top: k.offsetTop - 40, behavior: "smooth" });
+  k.classList.remove("blinkt"); void k.offsetWidth; k.classList.add("blinkt");
+});
+
+function leisteAktualisieren() {
+  if (!leiste || !editor) return;
+  const i = editor.info();
+  const info = $("[data-editor-info]");
+  if (!i) info.textContent = "Tippe auf eine Note oder Pause.";
+  else info.innerHTML = `<b>Takt ${i.takt}</b> · ${i.pause ? "Pause" : i.name} · ${WERT_NAMEN[i.wert] || i.wert}` +
+    `${i.punkte ? " punktiert" : ""}${i.triole ? " · Triole" : ""}${i.akkord ? " · Akkord" : ""}`;
+  leiste.querySelectorAll("[data-wert], [data-tun]").forEach(b => {
+    const immer = ["zurueck", "vor"].includes(b.dataset.tun);
+    b.disabled = !immer && !i;
+    if (i && ["hoch", "runter", "okt-hoch", "okt-runter", "b", "auf", "kreuz", "akkord"].includes(b.dataset.tun)) b.disabled = i.pause;
   });
-})();
+  leiste.querySelectorAll("[data-wert]").forEach(b => b.setAttribute("aria-pressed", String(!!i && b.dataset.wert === i.wert)));
+  const p = (t, an) => leiste.querySelector(`[data-tun="${t}"]`).setAttribute("aria-pressed", String(!!an));
+  p("punkt", i && i.punkte); p("triole", i && i.triole);
+  p("b", i && i.vorzeichen === -1); p("kreuz", i && i.vorzeichen === 1);
+  leiste.querySelector('[data-tun="zurueck"]').disabled = !editor.verlauf.length;
+  leiste.querySelector('[data-tun="vor"]').disabled = !editor.vorwaerts.length;
+  $("[data-speichern]").disabled = !editor.geaendert;
+  $("[data-verwerfen]").hidden = !editor.geaendert;
+  $("[data-editor-stand]").textContent = editor.geaendert ? "Ungespeicherte Änderungen" : (gespeichert || "");
+}
+
+try {
+  if (!window.opensheetmusicdisplay) throw new Error("Notendarstellung nicht geladen (keine Internetverbindung?)");
+  const r = await fetch("{{ url_for('stimme_musicxml_text', sid=s.id) }}", { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  editor = new NotenEditor($("[data-noten]"), { beimAendern: leisteAktualisieren, beimMarkieren: auffaelligZeigen });
+  window.notenAnzeige = editor;              // zum Nachsehen in den Entwicklerwerkzeugen
+  if (matchMedia("(max-width: 800px)").matches) vergleich.dataset.ansicht = "noten";
+  ansichtKnoepfe.forEach(k => k.setAttribute("aria-pressed", String(k.dataset.ansicht === vergleich.dataset.ansicht)));
+  await editor.laden(await r.text());
+  laden.hidden = true;
+} catch (e) {
+  laden.hidden = false;
+  laden.textContent = "Die MusicXML-Datei lässt sich nicht darstellen: " + e.message;
+  console.error(e);
+}
+
+document.querySelectorAll("[data-zoom]").forEach(b => b.addEventListener("click", () => {
+  if (!editor) return;
+  editor.zoom = Math.min(2, Math.max(0.5, Math.round((editor.zoom + 0.15 * Number(b.dataset.zoom)) * 100) / 100));
+  editor.neuZeichnen();
+  $("[data-zoom-wert]").textContent = Math.round(editor.zoom * 100) + " %";
+}));
+let breite = rahmen.clientWidth;
+addEventListener("resize", () => {
+  if (editor && Math.abs(rahmen.clientWidth - breite) > 40) { breite = rahmen.clientWidth; editor.neuZeichnen(); }
+});
+
+// ---------------------------------------------------------------- Korrigieren
+const bearbeitenKnopf = $("[data-bearbeiten]");
+if (bearbeitenKnopf && editor) {
+  bearbeitenKnopf.addEventListener("click", () => {
+    editor.bearbeiten = !editor.bearbeiten;
+    bearbeitenKnopf.setAttribute("aria-pressed", String(editor.bearbeiten));
+    leiste.hidden = !editor.bearbeiten;
+    vergleich.classList.toggle("bearbeiten", editor.bearbeiten);
+    if (!editor.bearbeiten) editor.waehlen(null);
+    leisteAktualisieren();
+  });
+  const AKTION = {
+    hoch: () => editor.tonhoehe(1), runter: () => editor.tonhoehe(-1),
+    "okt-hoch": () => editor.tonhoehe(7), "okt-runter": () => editor.tonhoehe(-7),
+    b: () => editor.vorzeichen(-1), auf: () => editor.vorzeichen(0), kreuz: () => editor.vorzeichen(1),
+    punkt: () => editor.punkt(), triole: () => editor.triole(), pause: () => editor.pauseUmschalten(),
+    einfuegen: () => editor.einfuegen(), akkord: () => editor.akkordton(), entfernen: () => editor.entfernen(),
+    zurueck: () => editor.rueckgaengig(), vor: () => editor.wiederholen(),
+  };
+  leiste.addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b || b.disabled) return;
+    if (b.dataset.wert) editor.notenwert(b.dataset.wert);
+    else if (AKTION[b.dataset.tun]) AKTION[b.dataset.tun]();
+  });
+  document.addEventListener("keydown", e => {
+    if (!editor.bearbeiten || e.target.closest("input, textarea, select")) return;
+    const k = e.key, strg = e.ctrlKey || e.metaKey;
+    let tun = null;
+    if (strg && k.toLowerCase() === "z") tun = e.shiftKey ? AKTION.vor : AKTION.zurueck;
+    else if (strg && k.toLowerCase() === "y") tun = AKTION.vor;
+    else if (strg) return;
+    else if (k === "ArrowLeft") tun = () => editor.blaettern(-1);
+    else if (k === "ArrowRight") tun = () => editor.blaettern(1);
+    else if (k === "ArrowUp") tun = e.shiftKey ? AKTION["okt-hoch"] : AKTION.hoch;
+    else if (k === "ArrowDown") tun = e.shiftKey ? AKTION["okt-runter"] : AKTION.runter;
+    else if (k === "Delete" || k === "Backspace") tun = AKTION.entfernen;
+    else if ({ "1": 1, "2": 1, "4": 1, "8": 1, "6": 1 }[k]) tun = () => editor.notenwert({ 1: "whole", 2: "half", 4: "quarter", 8: "eighth", 6: "16th" }[k]);
+    else if (k === ".") tun = AKTION.punkt;
+    else if (k === "3") tun = AKTION.triole;
+    else if (k.toLowerCase() === "p") tun = AKTION.pause;
+    else if (k.toLowerCase() === "i") tun = AKTION.einfuegen;
+    else if (k.toLowerCase() === "b") tun = AKTION.b;
+    else if (k.toLowerCase() === "n") tun = AKTION.auf;
+    else if (k === "#") tun = AKTION.kreuz;
+    else if (k === "Escape") tun = () => editor.waehlen(null);
+    if (tun) { e.preventDefault(); tun(); }
+  });
+
+  $("[data-speichern]").addEventListener("click", async () => {
+    const knopf = $("[data-speichern]");
+    knopf.disabled = true;
+    $("[data-editor-stand]").textContent = "Speichere …";
+    const daten = new FormData();
+    daten.append("aktion", "bearbeitet");
+    daten.append("xml", editor.text());
+    try {
+      const r = await fetch("{{ url_for('stimme_musicxml', sid=s.id) }}", {
+        method: "POST", body: daten, headers: { "X-CSRF": "{{ csrf_token() }}", "Accept": "application/json" } });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.fehler || "HTTP " + r.status);
+      editor.geaendert = false;
+      gespeichert = "✔ Gespeichert. " + (j.bericht || "");
+      document.querySelector(".vergleich-status .etikett").className = "etikett gelb";
+      document.querySelector(".vergleich-status .etikett").textContent = "korrigiert – jetzt bestätigen";
+    } catch (err) {
+      gespeichert = "Speichern fehlgeschlagen: " + err.message;
+    }
+    leisteAktualisieren();
+  });
+  $("[data-verwerfen]").addEventListener("click", () => {
+    if (confirm("Alle ungespeicherten Änderungen verwerfen?")) { editor.geaendert = false; location.reload(); }
+  });
+  addEventListener("beforeunload", e => { if (editor.geaendert) { e.preventDefault(); e.returnValue = ""; } });
+  // Vor „Stimmt überein“ erst speichern
+  $("[data-entscheidung]").addEventListener("submit", e => {
+    if (editor.geaendert) {
+      e.preventDefault();
+      alert("Bitte zuerst „Korrektur speichern“ – sonst gehen die Änderungen verloren.");
+    }
+  });
+}
 </script>
 {% endblock %}

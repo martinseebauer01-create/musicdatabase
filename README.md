@@ -149,6 +149,12 @@ und Trio), werden sie zu einer Stimme zusammengefügt.
   gelb hinterlegt; ein Tipp auf „Takt 31“ springt hin. Dann *✔ Stimmt überein* oder *✘ Weicht ab* (mit Notiz) – auf
   Wunsch geht es gleich zur nächsten Stimme. Abweichende Stimmen in MuseScore korrigieren und hochladen; jede neue
   Fassung muss wieder verglichen werden. Auf der Stimmenseite: *Ansehen & mit PDF vergleichen*.
+- **Direkt korrigieren:** Auf der Vergleichsseite *✏️ Korrigieren* drücken, eine Note antippen und mit der Leiste
+  verbessern: Tonhöhe ▲▼ (beachtet die Tonart), Oktave, ♭ ♮ ♯, Notenwert, Punkt, Triole (aus der Note und den zwei
+  folgenden), Note ↔ Pause, Note einfügen/entfernen, Akkordton, Rückgängig. Die gelben Markierungen werden sofort neu
+  berechnet. Am PC geht es auch mit Tasten (← → nächste Note, ↑ ↓ Tonhöhe, 1 2 4 8 6 Notenwert, . Punkt, 3 Triole,
+  P Pause, Entf, Strg+Z). *Speichern* legt die korrigierte Fassung ab; die ursprünglich erkannte bleibt erhalten und
+  lässt sich wiederherstellen. Größere Umbauten (Wiederholungen, Schlüssel, Taktart) weiter in MuseScore.
 - **Klappt die Erkennung auf dem Server nicht?** `bash linux/omr_pruefen.sh` zeigt Speicher, Installation, Protokoll,
   die letzten Fehlermeldungen und macht einen Probelauf mit vollständiger Audiveris-Ausgabe (ändert nichts).
 - Meldung „Unable to load library 'gtk-3'“: Audiveris braucht auch ohne Bildschirm die Bibliothek GTK 3.

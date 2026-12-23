@@ -218,6 +218,8 @@ def db_init():
     if "musicxml_pruefung" not in spalten:   # '' offen | ok | abweichend  (MusicXML mit der PDF verglichen)
         con.execute("ALTER TABLE stimmen ADD COLUMN musicxml_pruefung TEXT NOT NULL DEFAULT ''")
         con.execute("ALTER TABLE stimmen ADD COLUMN musicxml_notiz TEXT NOT NULL DEFAULT ''")
+    if "musicxml_original" not in spalten:   # erkannte Fassung vor Korrekturen im Browser (zum Wiederherstellen)
+        con.execute("ALTER TABLE stimmen ADD COLUMN musicxml_original TEXT")
     if "omr_status" not in spalten:   # wartet | laeuft | fertig | fehler | manuell
         con.execute("ALTER TABLE stimmen ADD COLUMN omr_status TEXT NOT NULL DEFAULT 'wartet'")
     if "omr_meldung" not in spalten:
@@ -494,7 +496,8 @@ def dateien_loeschen_falls_unbenutzt(namen):
 
 def musicxml_aufraeumen():
     """Löscht MusicXML-Dateien, die zu keiner Stimme mehr gehören."""
-    benutzt = {r["musicxml"] for r in alle("SELECT musicxml FROM stimmen WHERE musicxml IS NOT NULL")}
+    benutzt = {r["musicxml"] for r in alle("SELECT musicxml FROM stimmen WHERE musicxml IS NOT NULL")} | \
+              {r["musicxml_original"] for r in alle("SELECT musicxml_original FROM stimmen WHERE musicxml_original IS NOT NULL")}
     for name in os.listdir(MXL_ORDNER):
         if name not in benutzt and name.endswith((".mxl", ".musicxml")):
             try:
@@ -1250,8 +1253,9 @@ def omr_verarbeiten(ausgabe=None, stopp=None, max_anzahl=None):
             if eins("SELECT 1 FROM stimmen WHERE id=? AND omr_status='laeuft'", r["id"]):
                 db().execute("""UPDATE stimmen SET omr_status=?, omr_meldung=?, musicxml=COALESCE(?, musicxml),
                                 musicxml_pruefung=CASE WHEN ? IS NULL THEN musicxml_pruefung ELSE '' END,
-                                musicxml_notiz=CASE WHEN ? IS NULL THEN musicxml_notiz ELSE '' END WHERE id=?""",
-                             (status, meldung, name, name, name, r["id"]))
+                                musicxml_notiz=CASE WHEN ? IS NULL THEN musicxml_notiz ELSE '' END,
+                                musicxml_original=CASE WHEN ? IS NULL THEN musicxml_original ELSE NULL END WHERE id=?""",
+                             (status, meldung, name, name, name, name, r["id"]))
             db().commit()
             musicxml_aufraeumen()
             n += 1
@@ -1306,6 +1310,32 @@ def stimme_musicxml(sid):
             flash("Die Stimme wird neu erkannt (im Hintergrund).", "ok")
             if omr_noten.audiveris_finden():
                 omr_im_hintergrund()
+        elif aktion == "bearbeitet":            # Korrektur-Editor der Vergleichsseite (fetch)
+            xml = request.form.get("xml", "")
+            inhalt = xml.encode("utf-8")
+            if len(inhalt) > 5_000_000 or omr_noten.ist_musicxml(inhalt) != ".musicxml":
+                return jsonify({"ok": False, "fehler": "Keine gültige MusicXML."}), 400
+            try:
+                bericht = omr_noten.pruefbericht(inhalt)
+                omr_noten.takte_pruefen(inhalt)
+            except Exception:
+                return jsonify({"ok": False, "fehler": "Die Datei lässt sich nicht lesen."}), 400
+            name = uuid.uuid4().hex + ".musicxml"
+            with open(os.path.join(MXL_ORDNER, name), "wb") as fh:
+                fh.write(inhalt)
+            db().execute("""UPDATE stimmen SET musicxml_original=COALESCE(musicxml_original, musicxml), musicxml=?,
+                            omr_status='manuell', omr_meldung=?, musicxml_pruefung='' WHERE id=?""",
+                         (name, ("Im Browser korrigiert. " + bericht).strip(), sid))
+            db().commit()
+            musicxml_aufraeumen()
+            return jsonify({"ok": True, "bericht": bericht})
+        elif aktion == "original":
+            if row["musicxml_original"]:
+                db().execute("""UPDATE stimmen SET musicxml=musicxml_original, musicxml_original=NULL, omr_status='fertig',
+                                omr_meldung='Erkannte Fassung wiederhergestellt.', musicxml_pruefung='' WHERE id=?""", (sid,))
+                db().commit()
+                musicxml_aufraeumen()
+                flash("Die ursprünglich erkannte Fassung ist wiederhergestellt.", "ok")
         elif aktion == "hochladen":
             f = request.files.get("datei")
             inhalt = f.read() if f else b""
@@ -1318,7 +1348,8 @@ def stimme_musicxml(sid):
                     fh.write(inhalt)
                 bericht = omr_noten.pruefbericht(inhalt)
                 db().execute("""UPDATE stimmen SET musicxml=?, omr_status='manuell', omr_meldung=?,
-                                musicxml_pruefung='', musicxml_notiz='' WHERE id=?""", (name, bericht, sid))
+                                musicxml_pruefung='', musicxml_notiz='', musicxml_original=NULL WHERE id=?""",
+                             (name, bericht, sid))
                 db().commit()
                 musicxml_aufraeumen()
                 flash("MusicXML-Datei gespeichert." + (f" {bericht}" if bericht else ""), "ok")

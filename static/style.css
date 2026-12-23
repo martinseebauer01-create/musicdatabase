@@ -556,3 +556,27 @@ table.zustand small { color: var(--grau); }
 .mxl-liste li { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; padding: .45rem 0; border-bottom: 1px solid #0001; }
 .mxl-liste li small { color: var(--grau); }
 @media (max-width: 800px) { .vergleich iframe, .noten-rahmen { height: 70vh; } }
+
+/* Korrektur-Editor */
+.bearbeiten-knopf[aria-pressed="true"] { background: var(--blau); color: #fff; border-color: var(--blau); }
+.editor-leiste { position: sticky; top: 0; z-index: 5; background: #f6f8f4; border: 1px solid var(--linie); border-radius: 6px;
+  padding: .5rem; margin-bottom: .5rem; display: grid; gap: .4rem; }
+.editor-info { font-size: .95rem; min-height: 1.4em; }
+.editor-gruppen { display: flex; flex-wrap: wrap; gap: .5rem; }
+.editor-gruppe { display: flex; gap: 2px; }
+.editor-gruppe button { min-width: 2.4rem; padding: .3rem .45rem; font-size: 1.05rem; line-height: 1.1; }
+.editor-gruppe button[aria-pressed="true"] { background: var(--wiese); color: #fff; border-color: var(--wiese); }
+.editor-gruppe button:disabled { opacity: .35; cursor: default; }
+.editor-gruppe button.gefahr { color: var(--rot); }
+.editor-gruppen { align-items: center; }
+.editor-speichern-knopf { margin-left: auto; padding: .35rem .9rem; }
+.editor-stand-zeile { display: flex; gap: .6rem; align-items: center; min-height: 0; }
+.editor-stand-zeile:has(.editor-stand:empty):has([data-verwerfen][hidden]) { display: none; }
+.editor-stand { font-size: .9rem; color: var(--grau); flex: 1; }
+.editor-leiste { padding: .4rem; gap: .3rem; }
+.editor-gruppe button { min-width: 2.1rem; padding: .25rem .35rem; }
+.vergleich.bearbeiten [data-noten] { cursor: pointer; }
+.noten-auswahl { position: absolute; border: 2px solid var(--blau); background: rgba(66, 129, 143, .18); border-radius: 4px; pointer-events: none; }
+.original-zurueck { text-align: right; margin-top: -.4rem; }
+.vergleich.bearbeiten .noten-rahmen { height: 68vh; }
+@media (pointer: coarse) { .editor-gruppe button { min-width: 2.7rem; min-height: 2.6rem; font-size: 1.15rem; } }
