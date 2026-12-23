@@ -696,9 +696,21 @@ def vorgabe_fuer(uid, stueck_id, mappe_id=None):
     return r["stimme"] if r else None
 
 
+# Ist bei der Vorgabe keine Tonart angegeben ("1. Posaune"), wird diese Tonart zuerst genommen.
+BEVORZUGTE_TONART = {"Posaune": "C"}
+
+
+def _tonart(stimme):
+    m = re.search(r"\bin (B|C|Es|F|As|D|G)\b", stimme or "")
+    return m.group(1) if m else ""
+
+
 def _treffer(kandidaten, vorgabe):
     if not vorgabe:
         return None
+    if not _tonart(vorgabe):
+        vorzug = lambda k: 0 if _tonart(k["stimme"]) == BEVORZUGTE_TONART.get(familie(k["stimme"])) else 1
+        kandidaten = sorted(kandidaten, key=vorzug)        # stabil: sonst bleibt die Partiturordnung
     for liste in ([k for k in kandidaten if stimme_schluessel(k["stimme"]) == stimme_schluessel(vorgabe)],
                   [k for k in kandidaten if passt_zu(k["stimme"], vorgabe)],
                   [k for k in kandidaten if familie(k["stimme"]) == familie(vorgabe)]):
@@ -830,6 +842,18 @@ def pdf_hat_text(pfad):
     return False
 
 
+def seitenbereiche_umrechnen(teile, aenderungen, seiten_vorher):
+    """Seitenbereiche des Originals auf die ausgerichtete PDF umrechnen (geteilte Doppelseiten = 2 Seiten)."""
+    geteilt = {a["seite"]: a["neu"] for a in aenderungen if a.get("geteilt") and a.get("neu")}
+    if not geteilt:
+        return teile
+    plan, neu = {}, 1
+    for alt in range(1, max(seiten_vorher, max(t["bis"] for t in teile)) + 1):
+        plan[alt] = geteilt.get(alt, [neu])
+        neu = plan[alt][-1] + 1
+    return [dict(t, von=plan[t["von"]][0], bis=plan[t["bis"]][-1]) for t in teile]
+
+
 def pdf_aufnehmen(inhalt, dateiname, herkunft=""):
     """Eine PDF ins Archiv aufnehmen (aus dem Browser oder aus einer E-Mail): Kopf lesen,
     Stimmensätze auftrennen, Stimmen zum Prüfen anlegen. Gibt ein Ergebnis-dict zurück."""
@@ -843,7 +867,7 @@ def pdf_aufnehmen(inhalt, dateiname, herkunft=""):
     with open(pfad, "wb") as fh:
         fh.write(inhalt)
     # Eingescannte Seiten richtig drehen und gerade rücken (vor dem Lesen des Notenkopfs: OCR braucht gerade Seiten)
-    analyse_pfad, lage = pfad, ""
+    analyse_pfad, lage, aenderungen = pfad, "", []
     try:
         neu_name = uuid.uuid4().hex + ".pdf"
         aenderungen = ausrichten.pdf_ausrichten(pfad, os.path.join(PDF_ORDNER, neu_name))
@@ -865,8 +889,12 @@ def pdf_aufnehmen(inhalt, dateiname, herkunft=""):
             if os.path.exists(x):
                 os.remove(x)
         return {"fehler": f"{dateiname}: PDF konnte nicht gelesen werden"}
-    if analyse_pfad != pfad and os.path.exists(analyse_pfad):
-        os.remove(analyse_pfad)
+    if analyse_pfad != pfad:
+        # Kopf wurde im Original gelesen, geschnitten wird die ausgerichtete Fassung: geteilte Doppelseiten
+        # verschieben dort alle folgenden Seiten – Seitenbereiche umrechnen, sonst landen fremde Seiten in einer Stimme.
+        teile = seitenbereiche_umrechnen(teile, aenderungen, seitenzahl(os.path.basename(analyse_pfad)))
+        if os.path.exists(analyse_pfad):
+            os.remove(analyse_pfad)
     if not info["stimme"] and len(teile) <= 1:
         info["stimme"] = eigene_stimme(info["rohtext"], os.path.splitext(dateiname)[0])
     titel = info["titel"] or os.path.splitext(dateiname)[0]
@@ -1838,12 +1866,27 @@ def gesamt_pdf_speichern(stid):
         with open(os.path.join(PDF_ORDNER, name), "wb") as f:
             writer.write(f)
         db().execute("UPDATE stuecke SET gesamt_datei=?, gesamt_schluessel=? WHERE id=?", (name, schluessel, stid))
-    # Stimmen auf ihre Seiten in der Stück-PDF verweisen lassen
+    # Stimmen auf ihre Seiten in der Stück-PDF verweisen lassen. Ein Scan, dessen Seiten nicht alle in Stimmen
+    # stecken (z.B. falsch aufgeteilt), bleibt die Quelle dieser Stimmen – sonst gingen Seiten verloren.
+    unvollstaendig = set()
+    for quelle in {s["quelldatei"] for s in stimmen if s["quelldatei"] and s["quelldatei"] != st["gesamt_datei"]}:
+        abgedeckt = set()
+        for z in alle("SELECT seiten FROM stimmen WHERE quelldatei=?", quelle):
+            try:
+                von, bis = (int(x) for x in (z["seiten"] or "").split("-"))
+                abgedeckt |= set(range(von, bis + 1))
+            except ValueError:
+                pass
+        if abgedeckt != set(range(1, seitenzahl(quelle) + 1)):
+            unvollstaendig.add(quelle)
     alte, seite = [st["gesamt_datei"]], 1
     beschriftung = dateiname_sicher(st["titel"]) + " - alle Stimmen.pdf"
     for s in stimmen:
         n = seitenzahl(s["datei"])
         seiten = f"{seite}-{seite + n - 1}"
+        if s["quelldatei"] in unvollstaendig:
+            seite += n
+            continue
         if s["quelldatei"] != name or s["seiten"] != seiten:
             alte.append(s["quelldatei"])
             db().execute("UPDATE stimmen SET quelldatei=?, seiten=?, originalname=? WHERE id=?",
