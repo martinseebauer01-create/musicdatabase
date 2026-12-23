@@ -357,3 +357,23 @@ table.zustand small { color: var(--grau); }
 .vollbild .vorschlag { position: absolute; left: .6rem; right: .6rem; bottom: .6rem; z-index: 3; margin: 0;
   box-shadow: 0 4px 16px rgba(0,0,0,.25); }
 .vertretung.notenansicht .noten-leiste { border-top: 4px solid #e0a100; }
+
+/* Galerie-Streifen (Meine Noten): alle Seiten aller Stücke nebeneinander, fertige Bilder statt PDF */
+.streifen .noten-blatt { display: flex; flex-direction: column; align-items: center; background: #fff; }
+.streifen .seiten-rahmen { width: 100%; aspect-ratio: var(--r, .707); flex: none; background: #fff; }
+.streifen .noten-seite { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; box-shadow: none; }
+.streifen .noten-platzhalter { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 2rem; text-align: center; color: #888; background: #fff; }
+.streifen .noten-platzhalter:empty::after { content: ""; width: 2rem; height: 2rem; border-radius: 50%;
+  border: 3px solid #ddd; border-top-color: #68a94a; animation: dreh 1s linear infinite; }
+@keyframes dreh { to { transform: rotate(360deg); } }
+.streifen .noten-blatt + .noten-blatt { border-left: 1px solid #ddd; }
+/* „Ganze Seite“: jede Seite passt komplett auf den Bildschirm, kein Scrollen nach unten */
+.einpassen .streifen .noten-blatt { justify-content: center; overflow: hidden; container-type: size; }
+.einpassen .streifen .seiten-rahmen { width: min(100cqw, 100cqh * var(--r, .707)); }
+.mappe-modus .blatt-anzeige { display: block; position: absolute; bottom: .6rem; right: .8rem; z-index: 1;
+  padding: .15rem .6rem; border-radius: 1rem; background: rgba(0,0,0,.45); color: #fff; font-size: .9rem;
+  pointer-events: none; }
+.mappe-modus .blatt-anzeige:empty { display: none; }
+.stueck-blitz { bottom: auto; top: 1rem; }
+.streifen .seiten-rahmen.leer, .einpassen .streifen .seiten-rahmen.leer { aspect-ratio: auto; width: 100%; height: 100%; }

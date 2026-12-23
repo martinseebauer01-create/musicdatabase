@@ -80,6 +80,13 @@ hinzufügen“ / „App installieren“ startet das Notenarchiv wie eine App. Be
 Gerät gelöscht. Voraussetzung: Aufruf über **https** (z. B. Tailscale-Funnel-Adresse) – über `http://192.168…` erlauben
 Browser das nicht.
 
+**Blättern wie in einer Bildergalerie:** Nach dem Abgleich wandelt das Gerät jede eigene Stimme im Hintergrund einmal in
+fertige Seitenbilder um und legt sie im Gerätespeicher ab. Die ganze Mappe ist dann ein durchgehender Streifen: Wischen
+(oder rechts tippen, Pfeiltaste, Blätterpedal) geht von der letzten Seite eines Stücks ohne Pause zur ersten des nächsten,
+oben blitzt kurz der Titel auf. Es wird nichts mehr nachgeladen oder berechnet – auch ohne Internet. Mit **⤢ Ganze Seite**
+passt jedes Blatt komplett auf den Bildschirm (sonst Bildschirmbreite, hohe Seiten scrollt man nach unten). Andere
+Stimmen (Vertretung, Stimmenwahl) werden beim ersten Ansehen umgewandelt.
+
 **Server-Zustand (nur Administrator):** Der Reiter **Server** zeigt mit Ampel Speicherplatz, letzte Sicherung,
 Festplatten-Gesundheit, Arbeitsspeicher, Prozessorlast, Temperatur, Neustart/Updates, Laufzeit, Programmversion,
 Notenerkennung, E-Mail-Import, Datenmenge und Benutzer – jeweils mit einem Hinweis, was zu tun ist. Gelb/rot erscheint

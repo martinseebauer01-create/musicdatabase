@@ -3,9 +3,17 @@
 const APP = "notenarchiv-app-v1";
 const NOTEN = "notenarchiv-noten";
 const DATEN = "/offline/daten.json";
+export const BILDER = "notenarchiv-bilder";   // vorgezeichnete Seitenbilder (bilder.js)
+
+// "12-ab34cd…" für /stimme/12/pdf?v=ab34cd… – ändert sich mit der Datei
+export function bildSchluessel(url) {
+  const u = new URL(url, location.href);
+  const m = u.pathname.match(/^\/stimme\/(\d+)\/pdf$/), v = u.searchParams.get("v");
+  return m && v ? `${m[1]}-${v}` : null;
+}
 const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
 const APP_DATEIEN = ["/meine-noten", "/static/style.css", "/static/notenansicht.js", "/static/offline.js",
-  "/static/mappe.js",
+  "/static/mappe.js", "/static/bilder.js", "/static/streifen.js",
   "/manifest.webmanifest", "/static/icon-192.png", PDFJS + "pdf.min.mjs", PDFJS + "pdf.worker.min.mjs"];
 
 export const moeglich = () => "serviceWorker" in navigator && "caches" in window && window.isSecureContext;
@@ -105,6 +113,12 @@ export async function abgleichen(melden = () => {}) {
     daten.fehlen = fehler;
     await app.put(DATEN, new Response(JSON.stringify(daten), { headers: { "Content-Type": "application/json" } }));
     for (const req of await noten.keys()) if (!soll.has(req.url)) await noten.delete(req);
+    // Seitenbilder: nur die der eigenen Stimmen (aktuelle Fassung) bleiben
+    const gueltig = new Set([...soll].map(bildSchluessel));
+    const bilder = await caches.open(BILDER);
+    for (const req of await bilder.keys()) {
+      if (!gueltig.has(new URL(req.url).pathname.split("/")[2])) await bilder.delete(req);
+    }
     return { anzahl: soll.size, neu, fehler, daten };
   };
   return navigator.locks ? navigator.locks.request("notenarchiv-abgleich", lauf) : lauf();
@@ -145,7 +159,7 @@ export function abmeldenVorbereiten() {
   document.querySelectorAll('form[action$="/abmelden"]').forEach(f => f.addEventListener("submit", async e => {
     if (f.dataset.geleert || !("caches" in window)) return;
     e.preventDefault();
-    try { await Promise.all([caches.delete(NOTEN), caches.delete(APP)]); } catch (err) { /* egal */ }
+    try { await Promise.all([caches.delete(NOTEN), caches.delete(APP), caches.delete(BILDER)]); } catch (err) { /* egal */ }
     try { localStorage.removeItem(AUSSTEHEND); } catch (err) { /* egal */ }
     f.dataset.geleert = "1";
     f.submit();

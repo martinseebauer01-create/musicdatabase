@@ -1,7 +1,9 @@
 // Meine Noten: Mappe auswählen und darin blättern wie in einer echten Notenmappe.
 // Grundlage ist immer der Stand auf dem Gerät (offline.js); ist der Server erreichbar, wird im
 // Hintergrund abgeglichen – online und offline sieht die Ansicht gleich aus.
-import { Notenansicht, wachHalten, strichZeichnen } from "/static/notenansicht.js";
+import { wachHalten, strichZeichnen } from "/static/notenansicht.js";
+import { Streifen } from "/static/streifen.js";
+import { vorbereiten } from "/static/bilder.js";
 import { gespeicherteDaten, abgleichen, standText, moeglich, abmeldenVorbereiten, datenAendern, csrf,
   ausstehendeNotizen, notizSpeichern, notizenHochladen } from "/static/offline.js";
 
@@ -15,12 +17,23 @@ let erreichbar = null;     // letzter Abgleich: true/false, null = unbekannt
 let mappe = null, pos = 0; // geöffnete Mappe und Stück darin
 let fuer = "";             // Vertretung: id des Kollegen, für den man spielt
 const ansehen = {};        // in der Vertretung nur angesehene andere Stimme je Stück (wird nicht gespeichert)
-let aktuell = null;        // {sid, eigene: bool} – was gerade angezeigt wird
+let gezeigt = [];           // je Stück: gezeigte Stimme {k, eigene, hinweis}
+let gezeigtIds = "";       // Stückliste, für die der Streifen gebaut ist
 
-const ansicht = new Notenansicht(el, {
-  amRand: richtung => stueck(pos + richtung, richtung < 0 ? "ende" : "anfang"),
-  seiteFertig: (rahmen, canvas, nr) => ebeneAnlegen(rahmen, canvas, nr),
+const anzeige = document.createElement("div");
+anzeige.className = "blatt-anzeige";
+el.append(anzeige);
+const streifen = new Streifen(el, {
+  position: (i, seite, seiten) => {
+    anzeige.textContent = seiten > 1 ? `${seite} / ${seiten}` : "";
+    if (i !== pos) { pos = i; kopfZeigen(true); }
+  },
+  seiteBereit: (rahmen, i, nr) => ebeneAnlegen(rahmen, i, nr),
+  seiteWeg: (i, nr) => ebenen.delete(`${i}:${nr}`),
+  rand: richtung => randHinweis(richtung < 0),
+  mitte: () => el.classList.toggle("zeige-leiste"),
 });
+let einpassen = localStorage.getItem("notenarchiv-ganze-seite") === "1";
 
 // ------------------------------------------------------------------ Netz & Abgleich
 
@@ -44,6 +57,7 @@ async function holen() {
     }
     erreichbar = true;
     uebernehmen(neu);
+    if (moeglich()) vorbereiten([...new Set(neu.mappen.flatMap(m => m.stuecke.map(st => st.pdf)).filter(Boolean))]);
   } catch (e) {
     erreichbar = false;
   }
@@ -65,7 +79,11 @@ function uebernehmen(neu) {
     if (!mappe) { schliessen(); return; }
     pos = Math.min(pos, mappe.stuecke.length - 1);
     vertretungFuellen();
-    stueck(pos);
+    aufbauen();
+    ebenen.forEach(e => {
+      if (!speicherTimer[`${e.sid}:${e.nr}`]) e.striche = eigeneNotizen(e.sid, e.nr).slice();
+      zeichneEbene(e);
+    });
   }
   mappenZeigen();
 }
@@ -154,8 +172,13 @@ function oeffnen(mid, fuerId = "", stueckId = null, verlauf = true) {
   el.classList.add("vollbild", "zeige-leiste");
   document.body.classList.add("hat-vollbild");
   vertretungFuellen();
+  einpassenSetzen(einpassen);
+  pos = start;
+  gezeigtIds = "";
+  aufbauen();
   if (verlauf) history.pushState({ mappe: mid }, "", adresse());
-  stueck(start, "anfang", true);
+  streifen.zuStueck(start);
+  kopfZeigen();
   if (!wachGehalten) { wachGehalten = true; wachHalten(); }
 }
 let wachGehalten = false;
@@ -169,7 +192,9 @@ function schliessen(verlauf = true) {
   $("[data-inhalt-panel]").hidden = true;
   liste.hidden = false;
   mappe = null;
-  ansicht.zeige(null);
+  gezeigtIds = "";
+  streifen.setze([]);
+  ebenen.clear();
   if (verlauf && location.hash) history.pushState(null, "", location.pathname);
   mappenZeigen();
 }
@@ -203,14 +228,29 @@ function anzeigeStimme(st) {
   return { k, eigene: true, hinweis: st.selbst_gewaehlt ? "für dieses Stück selbst gewählt" : "" };
 }
 
-function stueck(i, start = "anfang", erzwingen = false) {
-  if (!mappe || i < 0 || i >= mappe.stuecke.length) {
-    if (mappe && (i < 0 || i >= mappe.stuecke.length)) randHinweis(i < 0);
-    return;
+// Streifen für die geöffnete Mappe bauen bzw. nur geänderte Stimmen austauschen (Position bleibt)
+function aufbauen() {
+  if (!mappe) return;
+  pos = Math.max(0, Math.min(pos, mappe.stuecke.length - 1));
+  gezeigt = mappe.stuecke.map(anzeigeStimme);
+  const teile = gezeigt.map(g => ({ url: g.k ? g.k.pdf : null,
+    leer: "In diesem Stück gibt es keine Stimme für deine Instrumente." }));
+  const ids = mappe.stuecke.map(st => st.id).join(",");
+  if (ids !== gezeigtIds) {
+    const bisher = mappe.stuecke[pos] && mappe.stuecke[pos].id;
+    gezeigtIds = ids;
+    streifen.setze(teile);
+    streifen.zuStueck(Math.max(0, mappe.stuecke.findIndex(st => st.id === bisher)));
+  } else {
+    teile.forEach((t, i) => streifen.ersetze(i, t.url, t.leer));
   }
-  const wechsel = i !== pos;
-  pos = i;
-  const st = mappe.stuecke[i];
+  kopfZeigen();
+}
+
+// Leiste oben: Titel, Nummer, Stimmenauswahl des gerade sichtbaren Stücks
+function kopfZeigen(gewechselt = false) {
+  if (!mappe || !mappe.stuecke.length) return;
+  const i = pos, st = mappe.stuecke[i];
   try { localStorage.setItem(merkSchluessel(), st.id); } catch (e) { /* egal */ }
   history.replaceState(history.state, "", adresse());
   $("[data-titel]").textContent = st.titel;
@@ -218,7 +258,7 @@ function stueck(i, start = "anfang", erzwingen = false) {
   $$("[data-stueck]").forEach(b => { b.disabled = (+b.dataset.stueck < 0 ? i === 0 : i === mappe.stuecke.length - 1); });
   document.title = st.titel + " · " + mappe.name;
 
-  const { k, eigene, hinweis } = anzeigeStimme(st);
+  const { k, hinweis } = gezeigt[i] || anzeigeStimme(st);
   const wahl = $("[data-wahl]");
   wahl.replaceChildren(...st.kandidaten.map(c => new Option(
     c.stimme + (c.wer.length ? ` (${c.wer.join(", ")})` : ""), c.id, false, k && c.id === k.id)));
@@ -230,23 +270,27 @@ function stueck(i, start = "anfang", erzwingen = false) {
     if (k && k.musicxml) xml.href = k.musicxml;
   }
   netzZeigen();
+  if (gewechselt && !el.classList.contains("zeige-leiste")) {
+    const h = text("div", st.titel, "rand-hinweis stueck-blitz");   // kurz zeigen, welches Stück jetzt kommt
+    el.append(h);
+    setTimeout(() => h.remove(), 1400);
+  }
+}
 
-  if (!k) {
-    aktuell = null;
-    stiftAus();
-    ansicht.zeige(null);
-    ansicht.seiten.replaceChildren(text("p", "In diesem Stück gibt es keine Stimme für deine Instrumente.", "noten-laden"));
-    return;
-  }
-  // Gleiche Noten wie bisher (z.B. Abgleich im Hintergrund): nicht neu laden, man bleibt auf seiner Seite
-  if (!wechsel && !erzwingen && ansicht.url === k.pdf && aktuell && aktuell.sid === k.id) {
-    ebenen.forEach(zeichneEbene);
-    return;
-  }
-  aktuell = { sid: k.id, eigene };
-  stiftAus();
-  ebenen.clear();
-  ansicht.zeige(k.pdf, true, start);
+// Zu einem Stück springen (Inhalt, Knöpfe)
+function stueck(i) {
+  if (!mappe) return;
+  if (i < 0 || i >= mappe.stuecke.length) { randHinweis(i < 0); return; }
+  pos = i;
+  streifen.zuStueck(i);
+  kopfZeigen();
+}
+
+function einpassenSetzen(an) {
+  einpassen = an;
+  el.classList.toggle("einpassen", an);
+  $("[data-einpassen]").setAttribute("aria-pressed", String(an));
+  try { localStorage.setItem("notenarchiv-ganze-seite", an ? "1" : "0"); } catch (e) { /* egal */ }
 }
 
 function randHinweis(anfang) {
@@ -281,7 +325,7 @@ function inhaltFiltern() {
     const b = text("button", null, i === pos ? "aktiv" : "");
     b.type = "button";
     b.append(text("b", st.titel), " ", text("small", [st.komponist, st.stimme].filter(Boolean).join(" · ")));
-    b.addEventListener("click", () => { $("[data-inhalt-panel]").hidden = true; stueck(i, "anfang", true); });
+    b.addEventListener("click", () => { $("[data-inhalt-panel]").hidden = true; stueck(i); });
     li.append(b);
     ol.append(li);
   });
@@ -296,7 +340,7 @@ $("[data-suche]").addEventListener("keydown", e => {
 
 // ------------------------------------------------------------------ Handschriftliche Notizen
 
-const ebenen = new Map();      // Seitennummer -> {ink, nr}
+const ebenen = new Map();      // "Stück:Seite" -> {ink, nr, sid, striche}
 const verlauf = [];            // für „Zurück“: [{sid, nr, strich}]
 let werkzeug = { farbe: "#222", breite: 2.2, radierer: false };
 let speicherTimer = {};
@@ -311,15 +355,16 @@ function fremdeNotizen(sid, nr) {
   return (fuer && daten?.fremde_notizen?.[fuer]?.[sid]?.[nr]?.striche) || [];
 }
 
-function ebeneAnlegen(rahmen, canvas, nr) {
-  if (!aktuell) return;
+function ebeneAnlegen(rahmen, i, nr) {
+  const g = gezeigt[i], img = rahmen.querySelector("img");
+  if (!g || !g.k || !img) return;
   const ink = document.createElement("canvas");
   ink.className = "notiz-ebene";
-  ink.width = Math.round(canvas.width / 2);
-  ink.height = Math.round(canvas.height / 2);
+  ink.width = Math.round(img.naturalWidth / 2) || 900;
+  ink.height = Math.round(img.naturalHeight / 2) || 1273;
   rahmen.append(ink);
-  const ebene = { ink, nr, sid: aktuell.sid, striche: eigeneNotizen(aktuell.sid, nr).slice() };
-  ebenen.set(nr, ebene);
+  const ebene = { ink, nr, sid: g.k.id, striche: eigeneNotizen(g.k.id, nr).slice() };
+  ebenen.set(`${i}:${nr}`, ebene);
   zeichneEbene(ebene);
   stiftAnmelden(ebene);
 }
@@ -399,7 +444,7 @@ function speichernSpaeter(ebene) {
 }
 
 function stiftAn() {
-  if (!aktuell) return;
+  if (!gezeigt[pos] || !gezeigt[pos].k) return;
   el.classList.add("zeichnen", "zeige-leiste");
   $("[data-werkzeuge]").hidden = false;
   $("[data-stift]").setAttribute("aria-pressed", "true");
@@ -431,7 +476,7 @@ $("[data-rueckgaengig]").addEventListener("click", e => {
   while (verlauf.length) {
     const { ebene, strich } = verlauf.pop();
     const i = ebene.striche.indexOf(strich);
-    if (i >= 0 && ebenen.get(ebene.nr) === ebene) {
+    if (i >= 0 && [...ebenen.values()].includes(ebene)) {
       ebene.striche.splice(i, 1);
       zeichneEbene(ebene);
       speichernSpaeter(ebene);
@@ -445,8 +490,16 @@ $("[data-rueckgaengig]").addEventListener("click", e => {
 $("[data-zur-liste]").addEventListener("click", e => { e.stopPropagation(); schliessen(); });
 $("[data-inhalt-auf]").addEventListener("click", e => { e.stopPropagation(); inhaltZeigen(); });
 $$("[data-stueck]").forEach(b => b.addEventListener("click", e => {
-  e.stopPropagation(); stueck(pos + +b.dataset.stueck, "anfang", true);
+  e.stopPropagation(); stueck(pos + +b.dataset.stueck);
 }));
+$$("[data-blaettern]").forEach(b => b.addEventListener("click", e => {
+  e.stopPropagation(); streifen.blaettern(+b.dataset.blaettern);
+}));
+$("[data-einpassen]").addEventListener("click", e => {
+  e.stopPropagation();
+  einpassenSetzen(!einpassen);
+  requestAnimationFrame(() => streifen.zuBlatt(streifen.aktuell, false));
+});
 $("[data-echtes-vollbild]").addEventListener("click", e => {
   e.stopPropagation();
   const d = document.documentElement;
@@ -456,11 +509,11 @@ $("[data-echtes-vollbild]").addEventListener("click", e => {
 });
 $("[data-wahl]").addEventListener("change", async e => {
   const st = mappe.stuecke[pos], id = +e.target.value;
-  if (fuer) { ansehen[st.id] = id; stueck(pos); return; }   // nur ansehen
+  if (fuer) { ansehen[st.id] = id; aufbauen(); return; }   // nur ansehen
   const k = st.kandidaten.find(k => k.id === id);
   if (!(await senden("/meine-noten/wahl", { stueck_id: st.id, stimme_id: id }))) {
     alert("Eine andere Stimme wählen geht nur mit Internet.");
-    stueck(pos);
+    kopfZeigen();
     return;
   }
   // ab jetzt ist das deine Stimme in diesem Stück (auch offline, sobald abgeglichen)
@@ -469,7 +522,7 @@ $("[data-wahl]").addEventListener("change", async e => {
     const m = d.mappen.find(m => m.id === mappe.id), s = m && m.stuecke.find(s => s.id === st.id);
     if (s) Object.assign(s, { stimme: k.stimme, stimme_id: k.id, pdf: k.pdf, selbst_gewaehlt: true });
   });
-  stueck(pos);
+  aufbauen();
   holen();
 });
 $("[data-vertretung]").addEventListener("change", e => {
@@ -477,12 +530,15 @@ $("[data-vertretung]").addEventListener("change", e => {
   Object.keys(ansehen).forEach(k => delete ansehen[k]);
   el.classList.toggle("vertretung", !!fuer);
   history.replaceState(history.state, "", adresse());
-  stueck(pos);
+  aufbauen();
 });
-// Mitte tippen blendet die Leiste aus (Notenansicht) – Escape oder „Vollbild beenden“ schließt die Mappe
-el.addEventListener("vollbild", e => { if (!e.detail && mappe) schliessen(); });
+// Mitte tippen blendet die Leiste aus – Escape schließt die Mappe
 document.addEventListener("keydown", e => {
   if (el.hidden || e.target.closest("input, select, textarea")) return;
+  if (e.key === "Escape") {
+    if ($("[data-inhalt-panel]").hidden) schliessen(); else $("[data-inhalt-panel]").hidden = true;
+    return;
+  }
   if (e.key === "f" || e.key === "/") { e.preventDefault(); $("[data-inhalt-panel]").hidden = true; inhaltZeigen(); }
 });
 
