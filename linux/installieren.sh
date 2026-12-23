@@ -63,6 +63,9 @@ print((passend or sorted(debs))[-1] if debs else "")' "$VERSION_ID" || true)"
       echo "   lade $(basename "$URL") …"
       DEB="$(mktemp -d)/$(basename "$URL")"
       curl -fL --progress-bar -o "$DEB" "$URL"
+      # Das Audiveris-Paket legt einen Startmenü-Eintrag an; ohne Desktop fehlen die Ordner dafür
+      # und die Einrichtung bricht ab ("No writable system menu directory found").
+      sudo mkdir -p /usr/share/applications /usr/share/desktop-directories
       sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$DEB" || \
         echo "   Installation von Audiveris fehlgeschlagen – das Notenarchiv läuft trotzdem, nur ohne MusicXML."
       rm -f "$DEB"

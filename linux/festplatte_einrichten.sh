@@ -8,6 +8,13 @@
 set -euo pipefail
 ORDNER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# Hängt noch eine halb eingerichtete Installation (z.B. Audiveris ohne Startmenü-Ordner), zuerst abschließen –
+# sonst scheitert jede weitere Paketinstallation mit "dpkg returned an error code (1)".
+if sudo dpkg --audit | grep -q .; then
+  echo "==> Unvollständige Paketinstallation abschließen"
+  sudo mkdir -p /usr/share/applications /usr/share/desktop-directories
+  sudo dpkg --configure -a || echo "   Konnte nicht abgeschlossen werden – Ausgabe von  sudo dpkg --configure -a  prüfen."
+fi
 if ! command -v smartctl >/dev/null; then
   echo "==> smartmontools installieren"
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends smartmontools >/dev/null
