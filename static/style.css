@@ -511,3 +511,5 @@ table.zustand small { color: var(--grau); }
 .nav-menue .ampel-nav.rot { color: var(--rot); }
 .nav-gruppe.verwaltung .nav-menue { left: auto; right: 0; }
 @media (min-width: 900px) { .nav-gruppe.verwaltung .nav-menue { left: 0; right: auto; } }
+.kopf .nav-gruppe { margin: 0; padding: 0; border: 0; background: none; display: flex; align-items: center; }
+.kopf .nav-gruppe summary { display: block; line-height: inherit; }

@@ -66,6 +66,11 @@
       gruppen.forEach(g => g.addEventListener("toggle", () => {
         if (g.open) gruppen.forEach(a => { if (a !== g) a.open = false; });
       }));
+      // Doppelklick auf den Gruppennamen öffnet gleich die erste Seite der Gruppe (Archiv → Alle Stücke)
+      gruppen.forEach(g => g.querySelector("summary").addEventListener("dblclick", e => {
+        e.preventDefault();
+        location.href = g.querySelector(".nav-menue a").href;
+      }));
       document.addEventListener("click", e => {
         if (!e.target.closest(".nav-gruppe")) gruppen.forEach(g => { g.open = false; });
       });
