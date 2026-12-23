@@ -419,3 +419,14 @@ table.zustand small { color: var(--grau); }
 /* Zoomen beim Zeichnen: vom linken oberen Eck aus skalieren */
 .streifen .seiten-rahmen { transform-origin: 0 0; }
 .zeichnen .streifen .noten-blatt { overflow-x: hidden; }
+/* Nachfrage-Fenster (z. B. Abmelden): mittig, im Stil der Karten */
+.frage-fenster { width: min(26rem, calc(100vw - 2rem)); padding: 1.3rem 1.5rem 1.2rem; border: 0; border-top: 6px solid var(--wiese);
+  border-radius: 8px; background: var(--karte); color: var(--text); box-shadow: 0 12px 40px rgba(0,0,0,.3); }
+.frage-fenster::backdrop { background: rgba(40, 50, 40, .45); }
+.frage-fenster h2 { margin: 0 0 .4rem; color: var(--blau); }
+.frage-fenster p { margin: .4rem 0; }
+.frage-fenster .hinweis { color: var(--grau); font-size: .92rem; }
+.frage-fenster .warnung { padding: .55rem .7rem; border-radius: var(--r); background: #fdf3e1; border: 1px solid #f0d49a;
+  color: var(--gelb); font-weight: 500; }
+.frage-knoepfe { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1.1rem; }
+.frage-knoepfe button { min-width: 7rem; }

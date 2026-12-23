@@ -39,16 +39,44 @@
     <a href="{{ url_for('passwort') }}">Passwort</a>
     <form method="post" action="{{ url_for('abmelden') }}" data-abmelden><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link">Abmelden</button></form>
   </div>
+  <dialog class="frage-fenster" data-abmelde-fenster aria-labelledby="abmelden-titel">
+    <h2 id="abmelden-titel">Abmelden?</h2>
+    <p>Möchtest du dich wirklich abmelden?</p>
+    <p class="hinweis" data-abmelde-info>Die auf diesem Gerät gespeicherten Noten werden dabei gelöscht und beim nächsten
+      Anmelden neu geladen.</p>
+    <p class="warnung" data-abmelde-warnung hidden></p>
+    <div class="frage-knoepfe">
+      <button type="button" data-abmelde-nein>Abbrechen</button>
+      <button type="button" class="primaer" data-abmelde-ja>Abmelden</button>
+    </div>
+  </dialog>
   <script>
     // Vor dem Abmelden nachfragen (läuft vor dem Aufräumen in offline.js)
-    document.querySelector("[data-abmelden]").addEventListener("submit", e => {
-      let offen = 0;
-      try { offen = Object.keys(JSON.parse(localStorage.getItem("notenarchiv-notizen-ausstehend") || "{}")).length; } catch (x) { /* egal */ }
-      const text = "Möchtest du dich wirklich abmelden?" + (offen
-        ? `\n\nAchtung: ${offen === 1 ? "Eine Notizseite ist" : offen + " Notizseiten sind"} noch nicht hochgeladen und ${offen === 1 ? "geht" : "gehen"} verloren. Verbinde dich besser zuerst mit dem Internet.`
-        : "\n\nDie auf diesem Gerät gespeicherten Noten werden dabei gelöscht und beim nächsten Anmelden neu geladen.");
-      if (!confirm(text)) { e.preventDefault(); e.stopImmediatePropagation(); }
-    });
+    (function () {
+      const form = document.querySelector("[data-abmelden]");
+      const fenster = document.querySelector("[data-abmelde-fenster]");
+      form.addEventListener("submit", e => {
+        if (form.dataset.bestaetigt) return;                // „Abmelden“ im Fenster gedrückt
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        let offen = 0;
+        try { offen = Object.keys(JSON.parse(localStorage.getItem("notenarchiv-notizen-ausstehend") || "{}")).length; } catch (x) { /* egal */ }
+        const warnung = fenster.querySelector("[data-abmelde-warnung]");
+        warnung.hidden = !offen;
+        warnung.textContent = offen ? `Achtung: ${offen === 1 ? "Eine Notizseite ist" : offen + " Notizseiten sind"} noch nicht `
+          + `hochgeladen und ${offen === 1 ? "geht" : "gehen"} verloren. Verbinde dich besser zuerst mit dem Internet.` : "";
+        if (fenster.showModal) { fenster.showModal(); fenster.querySelector("[data-abmelde-nein]").focus(); }
+        else if (confirm("Möchtest du dich wirklich abmelden?")) abmelden();   // sehr alte Browser
+      });
+      function abmelden() {
+        form.dataset.bestaetigt = "1";
+        if (fenster.open) fenster.close();
+        if (form.requestSubmit) form.requestSubmit(); else form.submit();
+      }
+      fenster.querySelector("[data-abmelde-ja]").addEventListener("click", abmelden);
+      fenster.querySelector("[data-abmelde-nein]").addEventListener("click", () => fenster.close());
+      fenster.addEventListener("click", e => { if (e.target === fenster) fenster.close(); });   // Tippen daneben
+    })();
   </script>
   {% endif %}
 </header>
