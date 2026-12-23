@@ -488,3 +488,26 @@ table.zustand small { color: var(--grau); }
 .leute li.offen{color:var(--grau)}
 .leute li.ich{font-weight:bold}
 .leute li small{color:var(--grau);font-weight:normal}
+
+/* ---------------------------------------------------------------- Navigation in Gruppen */
+.kopf nav { align-items: center; }
+.nav-gruppe { position: relative; }
+.kopf .nav-gruppe summary { color: #fff; font-weight: 400; list-style: none; cursor: pointer; padding: .35rem .8rem; border-radius: 3px; user-select: none; margin: 0; white-space: nowrap; }
+.nav-gruppe summary::-webkit-details-marker { display: none; }
+.nav-gruppe summary::after { content: ""; display: inline-block; margin-left: .45rem; vertical-align: .2em;
+  border: solid currentColor; border-width: 0 2px 2px 0; padding: 2.5px; transform: rotate(45deg); transition: transform .15s; }
+.nav-gruppe[open] summary::after { transform: rotate(-135deg); vertical-align: -.05em; }
+.nav-gruppe summary:hover, .nav-gruppe.aktiv summary, .nav-gruppe[open] summary { background: rgba(255,255,255,.2); }
+.nav-gruppe summary:focus-visible, .kopf nav a:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.nav-menue { position: absolute; left: 0; top: calc(100% + .35rem); z-index: 50; min-width: 12rem; display: flex; flex-direction: column;
+  background: #fff; border-radius: 6px; padding: .35rem; box-shadow: 0 8px 24px rgba(0,0,0,.22); }
+.kopf .nav-menue a { color: var(--text); padding: .55rem .8rem; border-radius: 4px; display: flex; align-items: center; gap: .4rem; }
+.kopf .nav-menue a:hover { background: #eef5ea; }
+.kopf .nav-menue a.aktiv { background: var(--wiese); color: #fff; }
+.nav-menue .zahl { background: var(--wiese); color: #fff; margin-left: auto; }
+.nav-menue a.aktiv .zahl { background: #fff; color: var(--wiese-dunkel); }
+.nav-menue .ampel-nav { margin-left: auto; }
+.nav-menue .ampel-nav.gelb { color: var(--gelb); }
+.nav-menue .ampel-nav.rot { color: var(--rot); }
+.nav-gruppe.verwaltung .nav-menue { left: auto; right: 0; }
+@media (min-width: 900px) { .nav-gruppe.verwaltung .nav-menue { left: 0; right: auto; } }

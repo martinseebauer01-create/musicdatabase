@@ -17,29 +17,65 @@
 <header class="kopf">
   <a class="marke" href="{{ url_for('start') }}">𝄞 Notenarchiv</a>
   {% if current_user.is_authenticated %}
-  <nav>
+  <nav data-nav>
+    {% macro link(ziel, text, endpunkte, extra='') %}<a href="{{ url_for(ziel) }}" class="{{ 'aktiv' if request.endpoint in endpunkte }}"{% if request.endpoint in endpunkte %} aria-current="page"{% endif %}>{{ text }}{{ extra }}</a>{% endmacro %}
+    {% set pruefen_zahl %}{% if offen_zu_pruefen %} <span class="zahl">{{ offen_zu_pruefen }}</span>{% endif %}{% endset %}
+    {% set server_ampel %}{% if server in ('gelb', 'rot') %} <span class="ampel-nav {{ server }}" title="{{ 'Sofort ansehen' if server == 'rot' else 'Bald ansehen' }}">●</span>{% endif %}{% endset %}
     {% if current_user.ist_archivar %}
-      <a href="{{ url_for('archiv') }}" class="{{ 'aktiv' if request.endpoint in ('archiv','stueck') }}">Archiv</a>
-      <a href="{{ url_for('einlesen') }}" class="{{ 'aktiv' if request.endpoint == 'einlesen' }}">Noten einlesen</a>
-      <a href="{{ url_for('pruefen') }}" class="{{ 'aktiv' if request.endpoint in ('pruefen','stimme_bearbeiten') }}">Prüfen{% if offen_zu_pruefen %} <span class="zahl">{{ offen_zu_pruefen }}</span>{% endif %}</a>
-      <a href="{{ url_for('mappen') }}" class="{{ 'aktiv' if request.endpoint in ('mappen','mappe') }}">Mappen</a>
-      <a href="{{ url_for('musikanten') }}" class="{{ 'aktiv' if request.endpoint == 'musikanten' }}">Musikanten</a>
+      {% set archiv_seiten = ('archiv', 'stueck', 'einlesen', 'pruefen', 'stimme_bearbeiten', 'papierkorb') %}
+      <details class="nav-gruppe{{ ' aktiv' if request.endpoint in archiv_seiten }}">
+        <summary>Archiv{{ pruefen_zahl }}</summary>
+        <div class="nav-menue">
+          {{ link('archiv', 'Alle Stücke', ('archiv', 'stueck')) }}
+          {{ link('einlesen', 'Noten einlesen', ('einlesen',)) }}
+          {{ link('pruefen', 'Prüfen', ('pruefen', 'stimme_bearbeiten'), pruefen_zahl) }}
+        </div>
+      </details>
+      {{ link('mappen', 'Mappen', ('mappen', 'mappe')) }}
     {% else %}
-      <a href="{{ url_for('meine_noten') }}" class="{{ 'aktiv' if request.endpoint == 'meine_noten' }}">{{ 'Mappen' if current_user.ist_kapellmeister else 'Meine Noten' }}</a>
+      {{ link('meine_noten', 'Mappen' if current_user.ist_kapellmeister else 'Meine Noten', ('meine_noten',)) }}
     {% endif %}
     {% if funktion('termine') %}
-      <a href="{{ url_for('termine') }}" class="{{ 'aktiv' if request.endpoint in ('termine','termin') }}">Termine{% if termine_offen %} <span class="zahl" title="{{ termine_offen }} Termin(e) noch nicht beantwortet">{{ termine_offen }}</span>{% endif %}</a>
+      {% set termine_zahl %}{% if termine_offen %} <span class="zahl" title="{{ termine_offen }} Termin(e) noch nicht beantwortet">{{ termine_offen }}</span>{% endif %}{% endset %}
+      {{ link('termine', 'Termine', ('termine', 'termin'), termine_zahl) }}
     {% endif %}
     {% if funktion('live') %}
-      <a href="{{ url_for('auftritt') }}" class="{{ 'aktiv' if request.endpoint == 'auftritt' }}" title="Probe & Auftritt: der Kapellmeister schaltet die Stücke">Live{% if auftritt %} <span class="live" title="Läuft gerade: {{ auftritt.titel }}">●</span>{% endif %}</a>
+      {% set live_punkt %}{% if auftritt %} <span class="live" title="Läuft gerade: {{ auftritt.titel }}">●</span>{% endif %}{% endset %}
+      {{ link('auftritt', 'Live', ('auftritt',), live_punkt) }}
     {% endif %}
     {% if current_user.ist_admin %}
-      <a href="{{ url_for('benutzer') }}" class="{{ 'aktiv' if request.endpoint == 'benutzer' }}">Benutzer</a>
-      <a href="{{ url_for('funktionen') }}" class="{{ 'aktiv' if request.endpoint == 'funktionen' }}">Funktionen</a>
-      <a href="{{ url_for('instrumente') }}" class="{{ 'aktiv' if request.endpoint == 'instrumente' }}">Instrumente</a>
-      <a href="{{ url_for('server_zustand') }}" class="{{ 'aktiv' if request.endpoint == 'server_zustand' }}">Server{% if server in ('gelb', 'rot') %} <span class="ampel-nav {{ server }}" title="{{ 'Sofort ansehen' if server == 'rot' else 'Bald ansehen' }}">●</span>{% endif %}</a>
+      {% set verwaltung_seiten = ('musikanten', 'benutzer', 'funktionen', 'instrumente', 'server_zustand') %}
+      <details class="nav-gruppe verwaltung{{ ' aktiv' if request.endpoint in verwaltung_seiten }}">
+        <summary>Verwaltung{{ server_ampel }}</summary>
+        <div class="nav-menue">
+          {{ link('musikanten', 'Musikanten', ('musikanten',)) }}
+          {{ link('instrumente', 'Instrumente', ('instrumente',)) }}
+          {{ link('benutzer', 'Benutzer', ('benutzer',)) }}
+          {{ link('funktionen', 'Funktionen', ('funktionen',)) }}
+          {{ link('server_zustand', 'Server', ('server_zustand',), server_ampel) }}
+        </div>
+      </details>
+    {% elif current_user.ist_archivar %}
+      {{ link('musikanten', 'Musikanten', ('musikanten',)) }}
     {% endif %}
   </nav>
+  <script>
+    // Aufgeklappte Gruppe schließen, wenn eine andere aufgeht oder man daneben tippt / Escape drückt
+    (function () {
+      const gruppen = [...document.querySelectorAll("[data-nav] .nav-gruppe")];
+      gruppen.forEach(g => g.addEventListener("toggle", () => {
+        if (g.open) gruppen.forEach(a => { if (a !== g) a.open = false; });
+      }));
+      document.addEventListener("click", e => {
+        if (!e.target.closest(".nav-gruppe")) gruppen.forEach(g => { g.open = false; });
+      });
+      document.addEventListener("keydown", e => {
+        if (e.key !== "Escape") return;
+        const offen = gruppen.find(g => g.open);
+        if (offen) { offen.open = false; offen.querySelector("summary").focus(); }
+      });
+    })();
+  </script>
   <div class="ich">
     <span>{{ current_user.name }} <small>({{ ROLLEN[current_user.rolle] }})</small></span>
     <a href="{{ url_for('passwort') }}">Passwort</a>
