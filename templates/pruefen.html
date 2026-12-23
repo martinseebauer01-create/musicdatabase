@@ -99,9 +99,19 @@
     </tbody>
   </table>
   </div>
-  <button class="primaer">Markierte übernehmen</button>
+  <div class="knoepfe">
+    <button class="primaer">Markierte übernehmen</button>
+    <button name="aktion" value="markierte_loeschen" class="gefahr" formnovalidate data-markierte-loeschen>Markierte löschen</button>
+  </div>
 </form>
 <script>
+  // Markierte löschen: nachfragen, mit Anzahl
+  document.querySelector('[data-markierte-loeschen]').addEventListener('click', e => {
+    const n = document.querySelectorAll('.ok:checked').length;
+    if (!n) { e.preventDefault(); alert('Keine Stimme markiert.'); return; }
+    if (!confirm(n === 1 ? 'Die markierte Stimme in den Papierkorb legen?' : `${n} markierte Stimmen in den Papierkorb legen?`))
+      e.preventDefault();
+  });
   // Vergleichs-PDFs erst beim Aufklappen laden
   document.querySelectorAll('details.vergleich-auf').forEach(d => d.addEventListener('toggle', () => {
     if (d.open) d.querySelectorAll('iframe[data-src]').forEach(f => { f.src = f.dataset.src; f.removeAttribute('data-src'); });

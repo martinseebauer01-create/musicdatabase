@@ -1073,6 +1073,16 @@ def pruefen():
     if request.method == "POST":
         if request.form.get("loeschen"):
             return stimme_loeschen_intern(int(request.form["loeschen"]), url_for("pruefen"))
+        if request.form.get("aktion") == "markierte_loeschen":
+            n = 0
+            for sid in request.form.getlist("ids", type=int):
+                # nur noch ungeprüfte Stimmen aus dieser Liste
+                if request.form.get(f"ok_{sid}") and eins("SELECT 1 FROM stimmen WHERE id=? AND geprueft=0", sid):
+                    stimme_in_papierkorb(sid)
+                    n += 1
+            db().commit()
+            flash(f"{n} Stimme(n) in den Papierkorb gelegt." if n else "Keine Stimme markiert.", "ok")
+            return redirect(url_for("pruefen"))
         n, weg = 0, []
         for sid in request.form.getlist("ids", type=int):
             if not request.form.get(f"ok_{sid}"):
