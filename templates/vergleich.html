@@ -78,6 +78,24 @@
         </div>
         <button type="button" class="primaer editor-speichern-knopf" data-speichern disabled>Speichern</button>
       </div>
+      <div class="editor-gruppen editor-takt" aria-label="Takt">
+        <span class="editor-takt-name" data-takt-name>Takt</span>
+        <label class="editor-tonart" title="Generalvorzeichen ab diesem Takt (bis zum nächsten Wechsel)">Tonart
+          <select data-tonart>
+            {% for q in range(-7, 8) %}<option value="{{ q }}">{{ ('%d ♭' % -q) if q < 0 else (('%d ♯' % q) if q > 0 else 'keine') }}</option>{% endfor %}
+          </select></label>
+        <div class="editor-gruppe" aria-label="Wiederholung">
+          <button type="button" data-tun="beginn" title="Wiederholung beginnt hier ‖:">‖:</button>
+          <button type="button" data-tun="ende" title="Wiederholung endet hier :‖">:‖</button>
+          <button type="button" data-tun="volta1" title="1. Klammer (im Takt danach nochmal drücken = verlängern)">1.</button>
+          <button type="button" data-tun="volta2" title="2. Klammer (im Takt danach nochmal drücken = verlängern)">2.</button>
+        </div>
+        <div class="editor-gruppe" aria-label="Takte">
+          <button type="button" data-tun="mehrtakt" title="Dieser Takt wird eine Mehrtaktpause (Anzahl wählen)">▬ Mehrtaktpause</button>
+          <button type="button" data-tun="takt-neu" title="Leere Takte danach einfügen (übersehene Takte)">＋ Takt</button>
+          <button type="button" data-tun="takt-weg" class="gefahr" title="Diesen Takt löschen">✕ Takt</button>
+        </div>
+      </div>
       <div class="editor-stand-zeile"><span class="editor-stand" data-editor-stand></span>
         <button type="button" class="link" data-verwerfen hidden>Änderungen verwerfen</button></div>
     </div>
@@ -167,7 +185,19 @@ function leisteAktualisieren() {
     const immer = ["zurueck", "vor"].includes(b.dataset.tun);
     b.disabled = !immer && !i;
     if (i && ["hoch", "runter", "okt-hoch", "okt-runter", "b", "auf", "kreuz", "akkord"].includes(b.dataset.tun)) b.disabled = i.pause;
+    if (i && i.ganzpause && (b.dataset.wert || ["punkt", "triole"].includes(b.dataset.tun))) b.disabled = true;
   });
+  const tonart = $("[data-tonart]");
+  tonart.disabled = !i;
+  if (i) tonart.value = String(i.tonart);
+  $("[data-takt-name]").textContent = i ? "Takt " + i.takt + (i.mehrtakt > 1 ? ` (Pause über ${i.mehrtakt} Takte)` : "") : "Takt";
+  if (i) {
+    leiste.querySelector('[data-tun="beginn"]').setAttribute("aria-pressed", String(i.beginn));
+    leiste.querySelector('[data-tun="ende"]').setAttribute("aria-pressed", String(i.ende));
+    leiste.querySelector('[data-tun="volta1"]').setAttribute("aria-pressed", String(i.volta.split(", ").includes("1")));
+    leiste.querySelector('[data-tun="volta2"]').setAttribute("aria-pressed", String(i.volta.split(", ").includes("2")));
+    leiste.querySelector('[data-tun="mehrtakt"]').setAttribute("aria-pressed", String(i.mehrtakt > 1));
+  }
   leiste.querySelectorAll("[data-wert]").forEach(b => b.setAttribute("aria-pressed", String(!!i && b.dataset.wert === i.wert)));
   const p = (t, an) => leiste.querySelector(`[data-tun="${t}"]`).setAttribute("aria-pressed", String(!!an));
   p("punkt", i && i.punkte); p("triole", i && i.triole);
@@ -189,6 +219,14 @@ try {
   ansichtKnoepfe.forEach(k => k.setAttribute("aria-pressed", String(k.dataset.ansicht === vergleich.dataset.ansicht)));
   await editor.laden(await r.text());
   laden.hidden = true;
+  if (editor.ergaenzt) {
+    gespeichert = null;
+    const h = document.createElement("p");
+    h.className = "hinweis mehrtakt-hinweis";
+    h.textContent = `Audiveris hat Mehrtaktpausen nur als einen Takt geschrieben – ${editor.ergaenzt} leere Takte wurden ergänzt, ` +
+      "damit keine Takte verschluckt werden." + (leiste ? " Mit „Speichern“ übernehmen." : "");
+    rahmen.before(h);
+  }
 } catch (e) {
   laden.hidden = false;
   laden.textContent = "Die MusicXML-Datei lässt sich nicht darstellen: " + e.message;
@@ -221,10 +259,19 @@ if (bearbeitenKnopf && editor) {
     hoch: () => editor.tonhoehe(1), runter: () => editor.tonhoehe(-1),
     "okt-hoch": () => editor.tonhoehe(7), "okt-runter": () => editor.tonhoehe(-7),
     b: () => editor.vorzeichen(-1), auf: () => editor.vorzeichen(0), kreuz: () => editor.vorzeichen(1),
+    beginn: () => editor.wiederholungBeginn(), ende: () => editor.wiederholungEnde(),
+    volta1: () => editor.volta(1), volta2: () => editor.volta(2),
+    mehrtakt: () => {
+      const i = editor.info(), z = prompt("Mehrtaktpause über wie viele Takte? (1 = normale Ganztaktpause)", i && i.mehrtakt > 1 ? i.mehrtakt : 2);
+      if (z !== null && Number(z) >= 1) editor.mehrtaktpause(z);
+    },
+    "takt-neu": () => { const z = prompt("Wie viele leere Takte danach einfügen?", 1); if (z !== null && Number(z) >= 1) editor.takteEinfuegen(z); },
+    "takt-weg": () => { if (confirm("Diesen Takt löschen?")) editor.taktLoeschen(); },
     punkt: () => editor.punkt(), triole: () => editor.triole(), pause: () => editor.pauseUmschalten(),
     einfuegen: () => editor.einfuegen(), akkord: () => editor.akkordton(), entfernen: () => editor.entfernen(),
     zurueck: () => editor.rueckgaengig(), vor: () => editor.wiederholen(),
   };
+  $("[data-tonart]").addEventListener("change", e => editor.tonart(e.target.value));
   leiste.addEventListener("click", e => {
     const b = e.target.closest("button");
     if (!b || b.disabled) return;

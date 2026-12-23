@@ -118,6 +118,8 @@ export class NotenEditor {
   async laden(xml) {
     this.doc = new DOMParser().parseFromString(xml, "application/xml");
     if (this.doc.querySelector("parsererror")) throw new Error("ungültige MusicXML");
+    this.ergaenzt = this.mehrtaktpausenAuffuellen();
+    if (this.ergaenzt) this.geaendert = true;
     await this.zeichnen();
   }
 
@@ -232,7 +234,38 @@ export class NotenEditor {
       const d = Math.hypot(dx, dy);
       if (d < abstand) { abstand = d; beste = z.note; }
     }
+    if (!beste) beste = this.taktAnStelle(x, y);
     this.waehlen(beste);
+  }
+
+  // Graphischer Takt an einer Stelle -> erste Note dieses Takts (auch Ganztaktpausen ohne Notenkopf)
+  taktAnStelle(x, y) {
+    const svg = this.ziel.querySelector("svg");
+    if (!svg) return null;
+    const r0 = this.ziel.getBoundingClientRect(), r1 = svg.getBoundingClientRect(), f = 10 * this.osmd.zoom;
+    const part = teile(this.doc)[0], takte = part ? kinder(part, "measure") : [];
+    const liste = this.osmd.GraphicSheet.MeasureList;
+    for (let i = 0; i < liste.length; i++) {
+      const gm = (liste[i] || [])[0];
+      if (!gm) continue;
+      const ps = gm.PositionAndShape;
+      const lx = r1.left - r0.left + (ps.AbsolutePosition.x + ps.BorderLeft) * f;
+      const ly = r1.top - r0.top + (ps.AbsolutePosition.y + ps.BorderTop) * f;
+      if (x >= lx && x <= lx + (ps.BorderRight - ps.BorderLeft) * f && y >= ly - 10 && y <= ly + (ps.BorderBottom - ps.BorderTop) * f + 10)
+        return takte[i] ? kind(takte[i], "note") : null;
+    }
+    return null;
+  }
+
+  // Kasten eines ganzen Takts (Index in der Liste der Takte)
+  taktKasten(takt) {
+    const part = takt.parentElement, i = kinder(part, "measure").indexOf(takt);
+    const gm = (this.osmd.GraphicSheet.MeasureList[i] || [])[0];
+    const svg = this.ziel.querySelector("svg");
+    if (!gm || !svg) return null;
+    const r0 = this.ziel.getBoundingClientRect(), r1 = svg.getBoundingClientRect(), f = 10 * this.osmd.zoom, ps = gm.PositionAndShape;
+    return { x: r1.left - r0.left + (ps.AbsolutePosition.x + ps.BorderLeft) * f, y: r1.top - r0.top + (ps.AbsolutePosition.y + ps.BorderTop) * f,
+             b: (ps.BorderRight - ps.BorderLeft) * f, h: (ps.BorderBottom - ps.BorderTop) * f };
   }
 
   waehlen(note) {
@@ -246,8 +279,8 @@ export class NotenEditor {
     if (!this.auswahl) return;
     if (!this.auswahl.isConnected) { this.auswahl = null; return; }
     const z = this.gezeichnet.find(z => z.note === this.auswahl);
-    if (!z) return;
-    const k = this.kasten(z.gn);
+    const k = z ? this.kasten(z.gn) : this.taktKasten(this.auswahl.parentElement);
+    if (!k) return;
     const m = document.createElement("div");
     m.className = "noten-auswahl";
     Object.assign(m.style, { left: k.x - 4 + "px", top: k.y - 4 + "px", width: k.b + 8 + "px", height: k.h + 8 + "px" });
@@ -284,6 +317,12 @@ export class NotenEditor {
       triole: !!kind(n, "time-modification"),
       vorzeichen: p ? Number(text(p, "alter") || 0) : null,
       akkord: !!kind(n, "chord") || (n.nextElementSibling && n.nextElementSibling.tagName === "note" && !!kind(n.nextElementSibling, "chord")),
+      tonart: this.angaben(n).quinten,
+      beginn: this.hatWiederholung(takt, "forward"),
+      ende: this.hatWiederholung(takt, "backward"),
+      volta: this.voltaNummern(takt),
+      mehrtakt: this.mehrtaktZahl(takt),
+      ganzpause: !!(kind(n, "rest") && (kind(n, "rest").getAttribute("measure") === "yes" || !kind(n, "type"))),
     };
   }
 
@@ -560,6 +599,364 @@ export class NotenEditor {
       kind(p, "octave").textContent = String(okt);
       this.setzeVorzeichen(ton, this.tonartVorzeichen(ton, STUFEN[i]), false);
       return ton;
+    });
+  }
+
+  // ================================================================ Takt-Werkzeuge
+  // Änderung, die sich auf den Takt der gewählten Note bezieht
+  taktAendern(fn) {
+    return this.aendern(n => fn(n.parentElement, n));
+  }
+
+  barline(takt, ort, anlegen) {
+    let b = kinder(takt, "barline").find(b => (b.getAttribute("location") || "right") === ort);
+    if (!b && anlegen) {
+      b = neu(this.doc, "barline");
+      b.setAttribute("location", ort);
+      if (ort === "left") {
+        let vor = [...takt.children].find(k => !["print", "attributes"].includes(k.tagName));
+        takt.insertBefore(b, vor || null);
+      } else takt.appendChild(b);
+    }
+    return b;
+  }
+  barlineKind(b, el) {          // Reihenfolge laut MusicXML: bar-style, …, ending, repeat
+    const RANG = ["bar-style", "footnote", "level", "wavy-line", "segno", "coda", "fermata", "ending", "repeat"];
+    const rang = RANG.indexOf(el.tagName);
+    const danach = [...b.children].find(k => RANG.indexOf(k.tagName) > rang);
+    b.insertBefore(el, danach || null);
+  }
+  barlineAufraeumen(b) {
+    if (!b) return;
+    if (!kind(b, "repeat") && !kind(b, "ending") && !kind(b, "segno") && !kind(b, "coda") && !kind(b, "fermata")) {
+      const st = text(b, "bar-style");
+      if (!st || ["heavy-light", "light-heavy", "regular"].includes(st)) b.remove();
+    }
+  }
+  setzeStil(b, stil) {
+    let st = kind(b, "bar-style");
+    if (!st) { st = neu(this.doc, "bar-style"); this.barlineKind(b, st); }
+    st.textContent = stil;
+  }
+
+  hatWiederholung(takt, richtung) {
+    const b = this.barline(takt, richtung === "forward" ? "left" : "right", false);
+    return !!(b && kinder(b, "repeat").some(r => r.getAttribute("direction") === richtung));
+  }
+  voltaNummern(takt) {
+    const nr = new Set();
+    for (const b of kinder(takt, "barline")) for (const e of kinder(b, "ending")) nr.add(e.getAttribute("number"));
+    // innerhalb einer mehrtaktigen Klammer liegt der Takt zwischen start und stop
+    const vorige = this.offeneVolta(takt);
+    if (vorige) nr.add(vorige);
+    return [...nr].filter(Boolean).join(", ");
+  }
+  offeneVolta(takt) {           // Nummer einer Klammer, die vor diesem Takt begann und noch nicht endete
+    let offen = null;
+    for (let t = takt.previousElementSibling; t; t = t.previousElementSibling) {
+      if (t.tagName !== "measure") continue;
+      const ends = kinder(t, "barline").flatMap(b => kinder(b, "ending"));
+      if (ends.some(e => e.getAttribute("type") !== "start")) return null;
+      const st = ends.find(e => e.getAttribute("type") === "start");
+      if (st) { offen = st.getAttribute("number"); break; }
+    }
+    return offen;
+  }
+
+  wiederholungBeginn() {
+    return this.taktAendern(takt => {
+      const b = this.barline(takt, "left", true);
+      const r = kinder(b, "repeat").find(r => r.getAttribute("direction") === "forward");
+      if (r) { r.remove(); this.barlineAufraeumen(b); return; }
+      this.setzeStil(b, "heavy-light");
+      const neuR = neu(this.doc, "repeat"); neuR.setAttribute("direction", "forward");
+      this.barlineKind(b, neuR);
+    });
+  }
+  wiederholungEnde() {
+    return this.taktAendern(takt => {
+      const b = this.barline(takt, "right", true);
+      const r = kinder(b, "repeat").find(r => r.getAttribute("direction") === "backward");
+      if (r) {
+        r.remove();
+        if (kind(b, "ending")) this.setzeStil(b, "regular");
+        this.barlineAufraeumen(b);
+        return;
+      }
+      this.setzeStil(b, "light-heavy");
+      const neuR = neu(this.doc, "repeat"); neuR.setAttribute("direction", "backward");
+      this.barlineKind(b, neuR);
+    });
+  }
+
+  // Volta-Klammer n: an/aus; schließt direkt an eine Klammer n im Takt davor an, wird sie verlängert
+  volta(n) {
+    n = String(n);
+    return this.taktAendern(takt => {
+      const endings = () => kinder(takt, "barline").flatMap(b => kinder(b, "ending")).filter(e => e.getAttribute("number") === n);
+      const vor = this.nachbar(takt, -1), nach = this.nachbar(takt, 1);
+      const eigene = endings();
+      const imInneren = !eigene.length && this.offeneVolta(takt) === n;
+      if (eigene.length || imInneren) {                                 // entfernen
+        const start = eigene.find(e => e.getAttribute("type") === "start");
+        const stop = eigene.find(e => e.getAttribute("type") !== "start");
+        if (imInneren) {                                                // Mitte einer langen Klammer: dort abschneiden
+          if (vor) this.voltaEnde(vor, n, "stop");
+          return;
+        }
+        if (start && !stop && nach) this.voltaBeginn(nach, n);          // Anfang verschieben
+        if (stop && !start && vor) this.voltaEnde(vor, n, stop.getAttribute("type"));   // Ende verschieben
+        for (const e of eigene) { const b = e.parentElement; e.remove(); this.barlineAufraeumen(b); }
+        return;
+      }
+      const vorStop = vor && kinder(vor, "barline").flatMap(b => kinder(b, "ending"))
+        .find(e => e.getAttribute("number") === n && e.getAttribute("type") !== "start");
+      if (vorStop) {                                                    // verlängern
+        const typ = vorStop.getAttribute("type"), b = vorStop.parentElement;
+        const wdh = kinder(b, "repeat").find(r => r.getAttribute("direction") === "backward");
+        vorStop.remove();
+        if (wdh) { wdh.remove(); this.setzeStil(b, "regular"); }
+        this.barlineAufraeumen(b);
+        this.voltaEnde(takt, n, typ);
+        if (wdh) { const ziel = this.barline(takt, "right", true); this.setzeStil(ziel, "light-heavy"); this.barlineKind(ziel, wdh); }
+        return;
+      }
+      this.voltaBeginn(takt, n);
+      this.voltaEnde(takt, n, n === "1" ? "stop" : "discontinue");
+    });
+  }
+  voltaBeginn(takt, n) {
+    const b = this.barline(takt, "left", true);
+    if (!kind(b, "bar-style")) this.setzeStil(b, "regular");
+    const e = neu(this.doc, "ending"); e.setAttribute("number", n); e.setAttribute("type", "start");
+    this.barlineKind(b, e);
+  }
+  voltaEnde(takt, n, typ) {
+    const b = this.barline(takt, "right", true);
+    if (!kind(b, "bar-style")) this.setzeStil(b, "regular");
+    const e = neu(this.doc, "ending"); e.setAttribute("number", n); e.setAttribute("type", typ);
+    this.barlineKind(b, e);
+  }
+  nachbar(takt, richtung) {
+    let t = richtung < 0 ? takt.previousElementSibling : takt.nextElementSibling;
+    while (t && t.tagName !== "measure") t = richtung < 0 ? t.previousElementSibling : t.nextElementSibling;
+    return t;
+  }
+
+  // ---- Generalvorzeichen
+  attributesAmAnfang(takt) {
+    let a = [...takt.children].find(k => k.tagName === "attributes");
+    const erstesSonstiges = [...takt.children].find(k => k.tagName !== "print");
+    if (!a || a !== erstesSonstiges) {
+      if (a && kinder(takt, "note").length && takt.children[0] !== a) a = null;
+    }
+    if (!a) {
+      a = neu(this.doc, "attributes");
+      takt.insertBefore(a, [...takt.children].find(k => k.tagName !== "print") || null);
+    }
+    return a;
+  }
+  attributKind(a, el) {
+    const RANG = ["footnote", "level", "divisions", "key", "time", "staves", "part-symbol", "instruments", "clef",
+      "staff-details", "transpose", "for-part", "directive", "measure-style"];
+    const rang = RANG.indexOf(el.tagName);
+    const danach = [...a.children].find(k => RANG.indexOf(k.tagName) > rang);
+    a.insertBefore(el, danach || null);
+  }
+
+  // Tonart ab dem gewählten Takt (bis zum nächsten Tonartwechsel) setzen; Noten ohne eigenes Vorzeichen folgen der Tonart
+  tonart(quinten) {
+    quinten = Number(quinten);
+    return this.taktAendern(takt => {
+      const part = takt.parentElement, takte = kinder(part, "measure");
+      const i = takte.indexOf(takt);
+      const vorher = i > 0 ? taktAngaben(part)[i - 1].quinten : null;
+      for (const a of kinder(takt, "attributes")) kinder(a, "key").forEach(k => k.remove());
+      if (i === 0 || quinten !== vorher) {
+        const a = this.attributesAmAnfang(takt);
+        const k = neu(this.doc, "key"); k.appendChild(neu(this.doc, "fifths", quinten));
+        this.attributKind(a, k);
+      }
+      kinder(takt, "attributes").forEach(a => { if (!a.children.length) a.remove(); });
+      // Noten bis zum nächsten Tonartwechsel neu ausrichten
+      const angaben = taktAngaben(part);
+      for (let j = i; j < takte.length; j++) {
+        if (j > i && kinder(takte[j], "attributes").some(a => kind(a, "key"))) break;
+        const q = angaben[j].quinten, mitgenommen = {};
+        for (const note of kinder(takte[j], "note")) {
+          const p = kind(note, "pitch");
+          if (!p) continue;
+          const schluessel = text(p, "step") + text(p, "octave");
+          if (kind(note, "accidental")) { mitgenommen[schluessel] = Number(text(p, "alter") || 0); continue; }
+          const alter = schluessel in mitgenommen ? mitgenommen[schluessel] : this.vorzeichenFuer(q, text(p, "step"));
+          let a = kind(p, "alter");
+          if (alter) { if (!a) { a = neu(this.doc, "alter"); p.insertBefore(a, kind(p, "octave")); } a.textContent = String(alter); }
+          else if (a) a.remove();
+        }
+      }
+    });
+  }
+  vorzeichenFuer(q, stufe) {
+    if (q > 0 && KREUZ_FOLGE.slice(0, q).includes(stufe)) return 1;
+    if (q < 0 && KREUZ_FOLGE.slice().reverse().slice(0, -q).includes(stufe)) return -1;
+    return 0;
+  }
+
+  // ---- Takte, Mehrtaktpausen
+  taktLaenge(takt) {
+    const a = taktAngaben(takt.parentElement).find(a => a.takt === takt);
+    return Math.round(a.div * 4 * a.schlaege / a.schlagart);
+  }
+  pausenTakt(dauer) {
+    const m = neu(this.doc, "measure");
+    const n = neu(this.doc, "note"), r = neu(this.doc, "rest");
+    r.setAttribute("measure", "yes");
+    n.append(r, neu(this.doc, "duration", dauer), neu(this.doc, "voice", 1));
+    m.appendChild(n);
+    return m;
+  }
+  istPausenTakt(takt) {
+    return !kinder(takt, "note").some(n => kind(n, "pitch") || kind(n, "unpitched"));
+  }
+  mehrtaktZahl(takt) {
+    for (const a of kinder(takt, "attributes")) {
+      const ms = kind(a, "measure-style");
+      if (ms && text(ms, "multiple-rest")) return Number(text(ms, "multiple-rest")) || 1;
+    }
+    return 1;
+  }
+  setzeMehrtakt(takt, zahl) {
+    for (const a of kinder(takt, "attributes")) {
+      kinder(a, "measure-style").forEach(ms => { kinder(ms, "multiple-rest").forEach(x => x.remove()); if (!ms.children.length) ms.remove(); });
+    }
+    if (zahl > 1) {
+      const a = this.attributesAmAnfang(takt);
+      const ms = neu(this.doc, "measure-style"); ms.appendChild(neu(this.doc, "multiple-rest", zahl));
+      this.attributKind(a, ms);
+    }
+    kinder(takt, "attributes").forEach(a => { if (!a.children.length) a.remove(); });
+  }
+  // Takte neu durchzählen (Auftakt- und Teiltakte mit implicit="yes" behalten ihre Nummer)
+  neuNummerieren(part) {
+    const takte = kinder(part, "measure");
+    let nr = null;
+    for (const t of takte) {
+      if (t.getAttribute("implicit") === "yes") continue;
+      if (nr === null) nr = parseInt(t.getAttribute("number"), 10) || 1;
+      t.setAttribute("number", String(nr++));
+    }
+  }
+  // gleiche Änderung in allen Stimmen (Teilen) am selben Taktindex
+  parallel(takt, fn) {
+    const i = kinder(takt.parentElement, "measure").indexOf(takt);
+    for (const part of teile(this.doc)) {
+      const t = kinder(part, "measure")[i];
+      if (t) fn(t, part);
+      this.neuNummerieren(part);
+    }
+  }
+
+  // Audiveris schreibt eine Mehrtaktpause als EINEN Takt; MusicXML (und die Anzeige) erwartet danach N-1 leere Takte.
+  // Fehlen sie, verschluckt die Anzeige die folgenden Takte mit Noten. -> leere Takte ergänzen.
+  mehrtaktpausenAuffuellen() {
+    let ergaenzt = 0;
+    for (const part of teile(this.doc)) {
+      for (const takt of kinder(part, "measure")) {
+        const zahl = this.mehrtaktZahl(takt);
+        if (zahl < 2) continue;
+        let letzter = takt, frei = 0;
+        while (frei < zahl - 1) {
+          const nach = this.nachbar(letzter, 1);
+          if (!nach || !this.istPausenTakt(nach) || this.mehrtaktZahl(nach) > 1) break;
+          letzter = nach; frei++;
+        }
+        for (let k = frei; k < zahl - 1; k++) {
+          const neuT = this.pausenTakt(this.taktLaenge(takt));
+          letzter.after(neuT); letzter = neuT; ergaenzt++;
+        }
+      }
+      if (ergaenzt) this.neuNummerieren(part);
+    }
+    return ergaenzt;
+  }
+
+  // gewählten Takt zur Mehrtaktpause über "zahl" Takte machen (1 = normale Ganztaktpause)
+  mehrtaktpause(zahl) {
+    zahl = Math.max(1, Math.min(200, Math.round(Number(zahl)) || 1));
+    return this.aendern(n => {
+      const takt = n.parentElement;
+      let ergebnis = null;
+      this.parallel(takt, t => {
+        const alt = this.mehrtaktZahl(t), dauer = this.taktLaenge(t);
+        for (const e of [...t.children]) if (["note", "backup", "forward"].includes(e.tagName)) e.remove();
+        const pause = this.pausenTakt(dauer).firstChild;
+        const rechts = kinder(t, "barline").find(b => (b.getAttribute("location") || "right") === "right");
+        t.insertBefore(pause, rechts || null);
+        if (t === takt) ergebnis = pause;
+        this.setzeMehrtakt(t, zahl);
+        // abgedeckte Folgetakte anpassen
+        let letzter = t;
+        for (let k = 1; k < alt; k++) { const nach = this.nachbar(letzter, 1); if (nach && this.istPausenTakt(nach)) letzter = nach; }
+        let abgedeckt = 0, z = t;
+        while (abgedeckt < alt - 1) { const nach = this.nachbar(z, 1); if (!nach || !this.istPausenTakt(nach)) break; z = nach; abgedeckt++; }
+        if (zahl - 1 > abgedeckt) {
+          for (let k = abgedeckt; k < zahl - 1; k++) { const neuT = this.pausenTakt(dauer); z.after(neuT); z = neuT; }
+        } else {
+          for (let k = abgedeckt; k > zahl - 1; k--) { const weg = z; z = this.nachbar(z, -1); this.taktEntfernenRoh(weg); }
+        }
+      });
+      return ergebnis;
+    });
+  }
+
+  // leere Takte (Ganztaktpause) nach dem gewählten einfügen – für übersehene Takte
+  takteEinfuegen(zahl) {
+    zahl = Math.max(1, Math.min(200, Math.round(Number(zahl)) || 1));
+    return this.aendern(n => {
+      let erster = null;
+      const takt = n.parentElement;
+      this.parallel(takt, t => {
+        let z = t;
+        for (let k = this.mehrtaktZahl(t); k > 1; k--) { const nach = this.nachbar(z, 1); if (nach) z = nach; }   // hinter die Mehrtaktpause
+        for (let k = 0; k < zahl; k++) {
+          const neuT = this.pausenTakt(this.taktLaenge(t));
+          z.after(neuT); z = neuT;
+          if (t === takt && !erster) erster = kind(neuT, "note");
+        }
+      });
+      return erster;
+    });
+  }
+
+  taktEntfernenRoh(t) {
+    // Angaben (Tonart, Taktart, Schlüssel …) und Klammern dürfen nicht verloren gehen: an den nächsten Takt weitergeben
+    const nach = this.nachbar(t, 1);
+    if (nach) {
+      for (const a of kinder(t, "attributes")) {
+        const kopie = a.cloneNode(true);
+        kinder(kopie, "measure-style").forEach(x => x.remove());
+        if (!kopie.children.length) continue;
+        const ziel = this.attributesAmAnfang(nach);
+        for (const k of [...kopie.children]) if (!kind(ziel, k.tagName)) this.attributKind(ziel, k);
+      }
+      const p = kind(t, "print");
+      if (p && !kind(nach, "print")) nach.insertBefore(p, nach.firstChild);
+    }
+    t.remove();
+  }
+
+  taktLoeschen() {
+    return this.aendern(n => {
+      const takt = n.parentElement;
+      if (kinder(takt.parentElement, "measure").length < 2) { alert("Der letzte Takt kann nicht gelöscht werden."); return false; }
+      const nach = this.nachbar(takt, 1) || this.nachbar(takt, -1);
+      const i = kinder(takt.parentElement, "measure").indexOf(nach);
+      this.parallel(takt, t => {
+        for (let k = this.mehrtaktZahl(t); k > 1; k--) { const f = this.nachbar(t, 1); if (f && this.istPausenTakt(f)) f.remove(); }
+        this.taktEntfernenRoh(t);
+      });
+      const ziel = kinder(teile(this.doc)[0], "measure")[Math.max(0, Math.min(i, 1e9))] || null;
+      return ziel ? kind(ziel, "note") : null;
     });
   }
 }

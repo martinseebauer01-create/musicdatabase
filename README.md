@@ -154,7 +154,15 @@ und Trio), werden sie zu einer Stimme zusammengefügt.
   folgenden), Note ↔ Pause, Note einfügen/entfernen, Akkordton, Rückgängig. Die gelben Markierungen werden sofort neu
   berechnet. Am PC geht es auch mit Tasten (← → nächste Note, ↑ ↓ Tonhöhe, 1 2 4 8 6 Notenwert, . Punkt, 3 Triole,
   P Pause, Entf, Strg+Z). *Speichern* legt die korrigierte Fassung ab; die ursprünglich erkannte bleibt erhalten und
-  lässt sich wiederherstellen. Größere Umbauten (Wiederholungen, Schlüssel, Taktart) weiter in MuseScore.
+  lässt sich wiederherstellen. Die zweite Zeile der Leiste wirkt auf den ganzen **Takt**: *Tonart* (Generalvorzeichen
+  ab diesem Takt bis zum nächsten Wechsel – Noten ohne eigenes Vorzeichen folgen automatisch), *‖:* und *:‖*
+  (Wiederholung), *1.* / *2.* (Klammer; im Takt danach nochmal drücken verlängert sie), *Mehrtaktpause* (Anzahl Takte),
+  *＋ Takt* (übersehene Takte einfügen) und *✕ Takt*. Leere Takte lassen sich durch Antippen des Takts wählen.
+  Schlüssel, Taktart, Segno/Coda weiter in MuseScore.
+- **Mehrtaktpausen:** Audiveris schreibt eine Mehrtaktpause als *einen* Takt; die Anzeige würde dann die folgenden
+  Takte verschlucken. Die Vergleichsseite ergänzt die fehlenden leeren Takte automatisch (Hinweis über den Noten) –
+  mit *Speichern* übernehmen. Liest Audiveris die Zahl über der Pause nicht, stimmt die Anzahl oft nicht: mit
+  *Mehrtaktpause* korrigieren.
 - **Klappt die Erkennung auf dem Server nicht?** `bash linux/omr_pruefen.sh` zeigt Speicher, Installation, Protokoll,
   die letzten Fehlermeldungen und macht einen Probelauf mit vollständiger Audiveris-Ausgabe (ändert nichts).
 - Meldung „Unable to load library 'gtk-3'“: Audiveris braucht auch ohne Bildschirm die Bibliothek GTK 3.
