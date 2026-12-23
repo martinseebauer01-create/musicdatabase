@@ -33,9 +33,12 @@ Anmelden ein eigenes Passwort vergeben, bevor er etwas anderes öffnen kann. In 
    Zeilenanfang. Titelblätter ohne Noten richten sich nach der Schrift allein (braucht Tesseract).
    **Doppelseiten** (zwei Notenseiten nebeneinander eingescannt, z.B. ein aufgeschlagenes Heft) werden in der Mitte
    geteilt – am weißen Rand oder am dunklen Falz – und jede Hälfte für sich gerade gerückt. Echte Querseiten
-   (Marschbuch), deren Notenlinien durchlaufen, bleiben ganz. Am Computer gesetzte PDFs bleiben, wie sie sind.
+   (Marschbuch), deren Notenlinien durchlaufen, bleiben ganz.
+   **Weiße Ränder** rund um die Noten werden abgeschnitten (ein schmaler Rand bleibt; dunkle Scannerkanten zählen
+   nicht als Inhalt) – auf Tablet und Handy erscheinen die Noten dadurch größer. Am Computer gesetzte PDFs bleiben,
+   wie sie sind.
    Dauert etwa 2 Sekunden pro Seite, bei Doppelseiten etwa 8. Auf der Seite einer Stimme gibt es unter **Scan ausrichten** zusätzlich
-   *Automatisch* (für früher eingelesene Noten, teilt auch Doppelseiten) und *↻ 90° / ↺ 90° / 180°* von Hand – Notizen der Musikanten drehen bzw. wandern mit,
+   *Automatisch* (für früher eingelesene Noten: dreht, rückt gerade, schneidet Ränder ab, teilt Doppelseiten) und *↻ 90° / ↺ 90° / 180°* von Hand – Notizen der Musikanten drehen bzw. wandern mit,
    und erkannte Noten werden nach einer Drehung neu erkannt.
 2. **Prüfen** – die automatisch erkannten Angaben in einer Tabelle kontrollieren und übernehmen.
    Gleicher Titel = gleiches Stück: alle Stimmen werden unter einem Stück zusammengefasst.

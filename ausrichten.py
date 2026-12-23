@@ -96,6 +96,59 @@ def lage_messen(bild):
     return drehung, winkel, hinweis
 
 
+# ---------------------------------------------------------------- Weiße Ränder
+
+RAND_ABSTAND = 0.025      # so viel Weiß bleibt rund um die Noten (Anteil der kürzeren Seite)
+RAND_MINDEST = 0.03       # erst abschneiden, wenn es sich lohnt (Anteil der Fläche)
+
+
+def _inhalt_grenzen(profil, rand):
+    """Erster und letzter Index mit Inhalt (mind. 3 Zeilen/Spalten am Stück); dunkle Scannerränder außen zählen nicht."""
+    n = len(profil)
+    werte = list(profil)
+    aussen = max(1, int(n * 0.04))
+    for i in list(range(aussen)) + list(range(n - aussen, n)):
+        if werte[i] > 0.5:                     # Schatten/Kante des Scanners
+            werte[i] = 0.0
+    da = [v >= rand for v in werte]
+    anfang = next((i for i in range(n - 2) if da[i] and da[i + 1] and da[i + 2]), None)
+    ende = next((i for i in range(n - 1, 1, -1) if da[i] and da[i - 1] and da[i - 2]), None)
+    return anfang, ende
+
+
+def rand_kasten(bild):
+    """Ausschnitt ohne überflüssigen weißen Rand (links, oben, rechts, unten) oder None, wenn es nicht lohnt."""
+    from PIL import Image
+    from PIL import ImageDraw
+    tinte = _tinte(bild, 1000)
+    b, h = tinte.size
+    # dunkle Scannerkanten außen (fast ganz schwarze Spalten/Zeilen) ausblenden, sonst wirkt jede Zeile "beschrieben"
+    zeichnen = ImageDraw.Draw(tinte)
+    for _ in range(2):
+        zeilen = [v / 255 for v in tinte.resize((1, h), Image.BOX).getdata()]
+        spalten = [v / 255 for v in tinte.resize((b, 1), Image.BOX).getdata()]
+        for x in list(range(int(b * 0.04))) + list(range(b - int(b * 0.04), b)):
+            if spalten[x] > 0.5:
+                zeichnen.line([(x, 0), (x, h)], fill=0)
+        for y in list(range(int(h * 0.04))) + list(range(h - int(h * 0.04), h)):
+            if zeilen[y] > 0.5:
+                zeichnen.line([(0, y), (b, y)], fill=0)
+    zeilen = [v / 255 for v in tinte.resize((1, h), Image.BOX).getdata()]
+    spalten = [v / 255 for v in tinte.resize((b, 1), Image.BOX).getdata()]
+    oben, unten = _inhalt_grenzen(zeilen, 0.004)
+    links, rechts = _inhalt_grenzen(spalten, 0.004)
+    if None in (oben, unten, links, rechts) or rechts - links < 0.3 * b or unten - oben < 0.3 * h:
+        return None                            # (fast) leere Seite: nichts abschneiden
+    f = bild.size[0] / b
+    abstand = RAND_ABSTAND * min(bild.size)
+    kasten = (max(0, round(links * f - abstand)), max(0, round(oben * f - abstand)),
+              min(bild.size[0], round((rechts + 1) * f + abstand)), min(bild.size[1], round((unten + 1) * f + abstand)))
+    flaeche = (kasten[2] - kasten[0]) * (kasten[3] - kasten[1])
+    if flaeche > (1 - RAND_MINDEST) * bild.size[0] * bild.size[1]:
+        return None
+    return kasten
+
+
 # ---------------------------------------------------------------- Doppelseiten
 
 def _linien_zeilen(profil, schwelle=0.45):
@@ -351,7 +404,7 @@ def bild_ausrichten(bild, drehung, winkel):
     return bild
 
 
-def pdf_ausrichten(quelle, ziel=None, seiten_drehung=None, teilen=True):
+def pdf_ausrichten(quelle, ziel=None, seiten_drehung=None, teilen=True, raender=True):
     """Richtet alle eingescannten Seiten aus und teilt Doppelseiten. Schreibt nach 'ziel' (Standard: quelle
     überschreiben), aber nur wenn sich etwas ändert. seiten_drehung: {seitennr (0-basiert): (drehung, winkel)}
     statt selbst zu messen (dann wird nicht geteilt).
@@ -362,6 +415,7 @@ def pdf_ausrichten(quelle, ziel=None, seiten_drehung=None, teilen=True):
     aenderungen = []
     for i, seite in enumerate(leser.pages):
         neue = []
+        beschnitten = False
         bild = _seitenbild(seite)
         # Gemessen wird am rohen Bild; ein /Rotate-Kennzeichen der Seite fällt beim Neuschreiben weg
         alt = int(seite.get("/Rotate", 0) or 0) % 360
@@ -388,13 +442,21 @@ def pdf_ausrichten(quelle, ziel=None, seiten_drehung=None, teilen=True):
                     d2, w2, _ = lage_messen(teil)
                     if d2 in (0, 180) and (d2 or w2):
                         teil = bild_ausrichten(teil, d2, w2)
+                    kasten = rand_kasten(teil) if raender else None
+                    if kasten:
+                        teil = teil.crop(kasten)
                     neue.append(_neue_seite(teil, teil.size[0] / dpi * 72, teil.size[1] / dpi * 72))
-            elif drehung or winkel or alt:
-                neue.append(_neue_seite(ausgerichtet, ausgerichtet.size[0] / dpi * 72, ausgerichtet.size[1] / dpi * 72))
+            else:
+                kasten = rand_kasten(ausgerichtet) if raender and seiten_drehung is None else None
+                if kasten:
+                    ausgerichtet = ausgerichtet.crop(kasten)
+                if drehung or winkel or alt or kasten:
+                    neue.append(_neue_seite(ausgerichtet, ausgerichtet.size[0] / dpi * 72, ausgerichtet.size[1] / dpi * 72))
+                    beschnitten = bool(kasten)
             if neue:
                 # gemeldet wird die Drehung der angezeigten Seite (ein altes /Rotate drehte im Uhrzeigersinn)
                 aenderungen.append({"seite": i + 1, "drehung": (drehung + alt) % 360, "winkel": winkel,
-                                    "geteilt": len(neue) > 1})
+                                    "geteilt": len(neue) > 1, "beschnitten": beschnitten or len(neue) > 1})
         start = len(schreiber.pages) + 1
         for n in (neue or [seite]):
             schreiber.add_page(n)
@@ -430,5 +492,7 @@ def beschreibung(aenderungen):
             t.append(f"{abs(a['winkel']):.1f}° gerade gerückt".replace(".", ","))
         if a.get("geteilt"):
             t.append("Doppelseite in zwei Seiten geteilt")
-        teile.append(f"S. {a['seite']} " + " und ".join(t))
+        elif a.get("beschnitten"):
+            t.append("weißer Rand abgeschnitten")
+        teile.append(f"S. {a['seite']} " + (", ".join(t[:-1]) + " und " + t[-1] if len(t) > 1 else "".join(t)))
     return "Scan ausgerichtet: " + "; ".join(teile) + "."
