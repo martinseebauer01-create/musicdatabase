@@ -23,7 +23,7 @@ from pypdf import PdfReader
 _INSTRUMENTE = [
     r"(?:Es|B|Bass|Alt)[- ]?Klarinette", r"Klarinette", r"Clarinet(?:te)?", r"Piccolo",
     r"(?:Quer)?fl[öo]te", r"Flute", r"Oboe", r"Englischhorn", r"Fagott", r"Bassoon",
-    r"(?:Sopran|Alt|Tenor|Bariton|Baritone|Alto)[- ]?Sax(?:ophon(?:e)?)?", r"Saxophon(?:e)?",
+    r"(?:Sopran|Alt|Tenor|Bariton|Baritone|Alto)[- ]?Sax(?:ophon(?:e)?|\.)?", r"Saxophon(?:e)?",
     r"Fl(?:ü|ue|u|ii|i)gelhorn", r"Trompete", r"Trumpet", r"Kornett", r"Cornet",
     r"Tenorhorn", r"Bariton(?:e)?", r"Euphonium", r"Waldhorn", r"Horn", r"H[öo]rner",
     r"Bassposaune", r"Posaune", r"(?:Bass )?Trombone", r"Tuba", r"Tuben",
@@ -44,7 +44,7 @@ _PRE = (
     r"|(?i:1st|2nd|3rd|4th|erste|zweite|dritte|vierte)\s+"
     r")?"
 )
-_TON = r"(?:\s*\(?\s*(?:in\s+)?(?P<{n}>Bb|B♭|Eb|E♭|Ab|Es|As|B|F|C|D|G)\s*\)?(?![\wäöü]))?"
+_TON = r"(?:\s*\(?\s*(?:in\s+)?(?P<{n}>Bb|B♭|Eb|E♭|Ab|Es|As|B|F|C|D|G|E)\s*\)?(?![\wäöü]))?"
 _POST = r"(?:\s*(?P<post>[1-4](?:\s*[+/&]\s*[1-4])?|I{1,3}|IV)(?![\wäöü.]))?"
 _INSTR = r"(?P<instr>(?i:" + "|".join(_INSTRUMENTE) + r"))(?![a-zäöüß])"
 
@@ -56,7 +56,18 @@ STIMME_RE = re.compile(
 
 _ROEMISCH = {"I": "1", "II": "2", "III": "3", "IV": "4"}
 _WORT = {"1st": "1", "2nd": "2", "3rd": "3", "4th": "4", "erste": "1", "zweite": "2", "dritte": "3", "vierte": "4"}
-_TONART = {"Bb": "B", "B♭": "B", "Eb": "Es", "E♭": "Es", "Ab": "As"}
+_TONART = {"Bb": "B", "B♭": "B", "Eb": "Es", "E♭": "Es", "Ab": "As", "E": "Es"}   # "Alt-Sax 1 E" = in Es
+_SAX = {"sopran": "Sopransaxophon", "alt": "Altsaxophon", "alto": "Altsaxophon", "tenor": "Tenorsaxophon",
+        "bariton": "Baritonsaxophon", "baritone": "Baritonsaxophon"}
+
+
+def _instrument_name(roh):
+    """Einheitliche Schreibweise: 'Flugelhorn' -> 'Flügelhorn', 'Alt-Sax.' / 'Alto Sax' -> 'Altsaxophon'."""
+    instr = re.sub(r"(?i)fl(?:ü|ue|u|ii|i)gelhorn", "Flügelhorn", roh.strip())
+    sax = re.fullmatch(r"(?i)(sopran|alto|alt|tenor|baritone|bariton)[- ]?sax(?:ophon(?:e)?)?\.?", instr)
+    if sax:
+        return _SAX[sax.group(1).lower()]
+    return instr[0].upper() + instr[1:]
 
 
 def _ordnungszahl(roh):
@@ -75,8 +86,7 @@ def _ordnungszahl(roh):
 
 
 def _stimme_aus_match(m):
-    instr = re.sub(r"(?i)fl(?:ü|ue|u|ii|i)gelhorn", "Flügelhorn", m.group("instr").strip())
-    instr = instr[0].upper() + instr[1:]
+    instr = _instrument_name(m.group("instr"))
     ordz = _ordnungszahl(m.group("pre")) or _ordnungszahl(m.group("post"))
     ton = m.group("ton1") or m.group("ton2")
     ton = _TONART.get(ton, ton) if ton else ""
@@ -159,7 +169,7 @@ def instrument_familie(stimme):
     m = STIMME_RE.search(stimme or "")
     if not m:
         return ""
-    instr = re.sub(r"(?i)fl(?:ü|ue|u|ii|i)gelhorn", "flügelhorn", m.group("instr").strip())
+    instr = re.sub(r"(?i)fl(?:ü|ue|u|ii|i)gelhorn", "flügelhorn", m.group("instr").strip()).rstrip(".")
     for _, name, muster in _FAMILIEN_RE:
         if muster.fullmatch(instr):
             return name
@@ -177,15 +187,18 @@ def _stimme_merkmale(stimme):
 
 
 def gleiche_stimme(a, b):
-    """True, wenn a und b dieselbe Stimme meinen können – auch wenn eine Angabe fehlt
+    """True, wenn a und b dieselbe Stimme meinen können – auch wenn Nummer oder Tonart fehlt
     ('1. Klarinette in B' / '1. Klarinette' / 'Klarinette in B'), aber nicht bei Widerspruch
-    ('1. Posaune in C' / '1. Posaune in B', '1. Klarinette' / '2. Klarinette')."""
+    ('1. Posaune in C' / '1. Posaune in B', '1. Klarinette' / '2. Klarinette') und nicht bei
+    anderem Zusatz ('1. Horn in F' / '1. Horn in F (Melodie)')."""
     if stimme_schluessel(a) == stimme_schluessel(b):
         return True
     ma, mb = _stimme_merkmale(a), _stimme_merkmale(b)
     if not ma or not mb or not ma[0] or ma[0] != mb[0]:
         return False
-    return all(not x or not y or x == y for x, y in zip(ma[1:], mb[1:]))
+    if ma[3] != mb[3]:            # Zusatz wie "(Melodie)" kennzeichnet eine eigene Stimme
+        return False
+    return all(not x or not y or x == y for x, y in zip(ma[1:3], mb[1:3]))
 
 
 def stimmen_sortierschluessel(stimme):
