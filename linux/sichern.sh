@@ -39,6 +39,12 @@ DATEI="$ZIEL/notenarchiv-$(date +%Y-%m-%d-%H%M).tar.gz"
 tar -czf "$DATEI" -C "$TMP" .
 chmod 600 "$DATEI"
 echo "Gesichert: $DATEI ($(du -h "$DATEI" | cut -f1))"
+# für die Seite „Server“: wann und wohin zuletzt gesichert wurde
+python3 - "$DATEN/sicherung.json" "$DATEI" "$ZIEL" <<'EOF'
+import json, os, sys, time
+with open(sys.argv[1], "w") as f:
+    json.dump({"zeit": time.time(), "datei": os.path.basename(sys.argv[2]), "ziel": sys.argv[3]}, f)
+EOF
 
 # alte Sicherungen aufräumen
 ls -1t "$ZIEL"/notenarchiv-*.tar.gz 2>/dev/null | tail -n +"$((BEHALTEN + 1))" | while read -r alt; do

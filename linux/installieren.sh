@@ -117,6 +117,9 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
+schritt "Tägliche Prüfung der Festplatten-Gesundheit einrichten"
+bash "$ORDNER/linux/festplatte_einrichten.sh" || echo "   übersprungen – später:  bash linux/festplatte_einrichten.sh"
+
 sudo systemctl daemon-reload
 sudo systemctl enable -q notenarchiv notenarchiv-sicherung.timer
 sudo systemctl restart notenarchiv

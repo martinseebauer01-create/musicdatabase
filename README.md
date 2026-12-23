@@ -8,7 +8,7 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 
 | Rolle | Darf |
 |---|---|
-| **Administrator** | Benutzer anlegen, Rollen vergeben, Passwörter zurücksetzen, **Instrumente** verwalten (hinzufügen, löschen, Reihenfolge), den **Papierkorb** endgültig leeren – plus alles, was der Archivar darf |
+| **Administrator** | Benutzer anlegen, Rollen vergeben, Passwörter zurücksetzen, **Instrumente** verwalten (hinzufügen, löschen, Reihenfolge), den **Papierkorb** endgültig leeren, den **Server-Zustand** ansehen – plus alles, was der Archivar darf |
 | **Archivar** | PDFs einlesen, erkannte Daten prüfen und bearbeiten, Noten herunterladen/exportieren, Mappen zusammenstellen und für Musikanten freigeben, Musikanten ihre Stimmen zuordnen, Gelöschtes aus dem Papierkorb zurückholen |
 | **Kapellmeister** | sieht alle Mappen mit allen Stimmen, vor allem die **Partitur** (Direktion); steuert den **Auftritt**; kann sonst nichts ändern |
 | **Musikant** | hat ein oder mehrere Instrumente (z. B. Posaune); sieht in freigegebenen Mappen nur Stimmen dieser Instrumente, wählt seine (1./2./3. Posaune …) – die Wahl bleibt je Stück gespeichert; kann seine Stimme je Mappe selbst tauschen und für fehlende Kollegen aus seinem Register einspringen; hat seine Stimmen **offline** am Gerät |
@@ -61,6 +61,12 @@ Ohne Verbindung öffnet sich automatisch die **Offline-Ansicht** mit Mappen, St�
 Alle anderen Stimmen gibt es weiterhin online. Über „Zum Startbildschirm hinzufügen“ / „App installieren“ startet das
 Notenarchiv wie eine App. Beim **Abmelden** werden die gespeicherten Noten vom Gerät gelöscht.
 Voraussetzung: Aufruf über **https** (z. B. Tailscale-Funnel-Adresse) – über `http://192.168…` erlauben Browser das nicht.
+
+**Server-Zustand (nur Administrator):** Der Reiter **Server** zeigt mit Ampel Speicherplatz, letzte Sicherung,
+Festplatten-Gesundheit, Arbeitsspeicher, Prozessorlast, Temperatur, Neustart/Updates, Laufzeit, Programmversion,
+Notenerkennung, E-Mail-Import, Datenmenge und Benutzer – jeweils mit einem Hinweis, was zu tun ist. Gelb/rot erscheint
+als Punkt neben „Server“, rot zusätzlich als Warnung oben auf jeder Seite. Die Seite zeigt nur an; gesteuert wird der
+Server weiterhin über SSH. Was ein System nicht hat (z.B. unter Windows), bleibt grau oder fehlt.
 
 **Papierkorb:** Gelöschte Stücke und Stimmen (auch verworfene doppelte Fassungen) kommen in den Papierkorb
 (Archiv → 🗑 Papierkorb) und verschwinden sofort aus Mappen, Musikanten-Ansichten und Offline-Speicher.

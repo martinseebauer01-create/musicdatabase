@@ -30,6 +30,7 @@
     {% if current_user.ist_admin %}
       <a href="{{ url_for('benutzer') }}" class="{{ 'aktiv' if request.endpoint == 'benutzer' }}">Benutzer</a>
       <a href="{{ url_for('instrumente') }}" class="{{ 'aktiv' if request.endpoint == 'instrumente' }}">Instrumente</a>
+      <a href="{{ url_for('server_zustand') }}" class="{{ 'aktiv' if request.endpoint == 'server_zustand' }}">Server{% if server in ('gelb', 'rot') %} <span class="ampel-nav {{ server }}" title="{{ 'Sofort ansehen' if server == 'rot' else 'Bald ansehen' }}">●</span>{% endif %}</a>
     {% endif %}
   </nav>
   <div class="ich">
@@ -41,6 +42,9 @@
 </header>
 <div class="band"></div>
 <main>
+  {% if server == 'rot' %}
+    <div class="meldung fehler">⚠ <b>Server:</b> Ein Punkt braucht sofort Aufmerksamkeit. <a href="{{ url_for('server_zustand') }}">Details ansehen</a></div>
+  {% endif %}
   {% for kat, text in get_flashed_messages(with_categories=true) %}
     <div class="meldung {{ kat }}">{{ text }}</div>
   {% endfor %}

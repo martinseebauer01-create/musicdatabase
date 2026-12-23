@@ -276,3 +276,18 @@ body.hat-vollbild { overflow: hidden; }
 .offline-karte .hinweis { margin: .4rem 0 0; }
 .papierkorb-eintrag h3 { margin-bottom: .1rem; }
 .papierkorb-eintrag .stimmen-liste { margin: .5rem 0 0; display: flex; flex-wrap: wrap; gap: .3rem; }
+
+/* Server-Zustand (Admin) */
+table.zustand th { width: 14rem; vertical-align: top; }
+table.zustand td { vertical-align: top; }
+table.zustand small { color: var(--grau); }
+.ampel-punkt { width: 1.6rem; padding-right: 0; }
+.ampel-punkt span { display: inline-block; width: .9rem; height: .9rem; border-radius: 50%; background: #c8c6bd; margin-top: .3rem; }
+.ampel-gruen .ampel-punkt span { background: #3f9a3a; }
+.ampel-gelb .ampel-punkt span { background: #e0a100; }
+.ampel-rot .ampel-punkt span { background: var(--rot); box-shadow: 0 0 0 3px #f5c9c3; }
+.ampel-rot { background: #fdf1ef; }
+.ampel-nav { font-size: .8rem; }
+.ampel-nav.gelb { color: #ffd34d; }
+.ampel-nav.rot { color: #ffb3a8; }
+.meldung.gelb { background: #fff6dc; border-color: #f0d68a; color: var(--gelb); }

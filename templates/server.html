@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block titel %}Server{% endblock %}
+{% block inhalt %}
+<div class="zeile">
+  <h1>Server <small>Stand {{ zeit }}</small></h1>
+  <a class="knopf" href="{{ url_for('server_zustand') }}">↻ Neu prüfen</a>
+</div>
+<div class="meldung {{ {'rot': 'fehler', 'gelb': 'gelb'}.get(schlimmste, 'ok') }}">
+  {% if schlimmste == 'rot' %}Mindestens ein Punkt braucht sofort Aufmerksamkeit (rot).
+  {% elif schlimmste == 'gelb' %}Alles läuft, aber ein Punkt sollte bald angesehen werden (gelb).
+  {% else %}Alles in Ordnung.{% endif %}
+</div>
+<div class="tabelle-rahmen">
+<table class="zustand">
+  <tbody>
+  {% for p in liste %}
+    <tr class="ampel-{{ p.ampel }}">
+      <td class="ampel-punkt" title="{{ {'gruen': 'in Ordnung', 'gelb': 'bald ansehen', 'rot': 'sofort handeln', 'grau': 'nicht verfügbar'}[p.ampel] }}"><span></span></td>
+      <th>{{ p.name }}</th>
+      <td>{{ p.wert }}{% if p.hinweis %}<br><small>{{ p.hinweis }}</small>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="hinweis">Diese Seite zeigt nur an – gesteuert wird der Server über SSH (siehe <i>docs/SERVER-EINRICHTEN.md</i>).
+  Grau = auf diesem System nicht verfügbar oder nicht eingerichtet. Die Ampel in der Navigation wird jede Minute aktualisiert.</p>
+{% endblock %}

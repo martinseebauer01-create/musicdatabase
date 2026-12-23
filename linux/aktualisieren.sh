@@ -7,14 +7,23 @@ set -euo pipefail
 ORDNER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ORDNER"
 
-echo "==> Sicherung vor dem Update"
-bash linux/sichern.sh
+if [ "${1:-}" != "--weiter" ]; then
+  echo "==> Sicherung vor dem Update"
+  bash linux/sichern.sh
 
-echo "==> Neue Version holen"
-git pull --ff-only
+  echo "==> Neue Version holen"
+  git pull --ff-only
+  # die eben geholte Fassung dieses Skripts weitermachen lassen (falls neue Schritte dazugekommen sind)
+  exec bash linux/aktualisieren.sh --weiter
+fi
 
 echo "==> Python-Pakete aktualisieren"
 .venv/bin/pip install -q -r requirements.txt
+
+if [ ! -x /usr/local/sbin/notenarchiv-festplatte ] && [ -z "${OHNE_FESTPLATTE:-}" ]; then
+  echo "==> Festplatten-Prüfung einrichten (einmalig)"
+  bash linux/festplatte_einrichten.sh || echo "   übersprungen – später:  bash linux/festplatte_einrichten.sh"
+fi
 
 echo "==> Neu starten"
 sudo systemctl restart notenarchiv

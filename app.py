@@ -16,6 +16,7 @@ import secrets
 import sqlite3
 import uuid
 import threading
+import time
 import zipfile
 from datetime import datetime
 from functools import wraps
@@ -30,6 +31,7 @@ from pypdf import PdfReader, PdfWriter
 
 import mail_import
 import omr_noten
+import zustand
 from pdf_header import (FAMILIEN_NAMEN, analysiere_sammel_pdf, instrument_familie,
                         normalisiere_stimme, stimme_schluessel,
                         titel_schluessel)
@@ -302,7 +304,13 @@ def _kontext():
     if current_user.is_authenticated and current_user.ist_archivar:
         offen = eins("""SELECT COUNT(*) n FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
                         WHERE s.geprueft=0 AND st.geloescht IS NULL""")["n"]
-    return {"offen_zu_pruefen": offen,
+    server = None
+    if current_user.is_authenticated and current_user.ist_admin and request.endpoint != "server_zustand":
+        try:   # Ampel für die Navigation, höchstens einmal pro Minute neu berechnet
+            server = zustand.zwischengespeichert("gesamt", 60, server_pruefen)[1]
+        except Exception:
+            server = None
+    return {"offen_zu_pruefen": offen, "server": server,
             "auftritt": auftritt_stand() if current_user.is_authenticated else None}
 
 
@@ -1798,6 +1806,68 @@ def benutzer_aendern(uid):
     db().commit()
     flash(f"Benutzer „{b['benutzername']}“ gespeichert.", "ok")
     return redirect(url_for("benutzer"))
+
+
+# --------------------------------------------------------------------------- Server-Zustand (Admin)
+
+def app_pruefungen():
+    """Prüfungen, die die Datenbank brauchen: Notenerkennung, Mail-Abruf, Daten, Benutzer."""
+    E = zustand.eintrag
+    liste = []
+    o = omr_stand()
+    if not o["programm"]:
+        liste.append(E("Notenerkennung", "Audiveris nicht installiert – keine MusicXML-Dateien", "grau"))
+    else:
+        text = f"{o['fertig']} erkannt · {o['wartet']} warten" + (" (läuft gerade)" if o["aktiv"] else "") + \
+            f" · {o['fehler']} fehlgeschlagen"
+        liste.append(E("Notenerkennung", text, "gruen",
+                       "Fehlgeschlagene Stimmen kann der Archivar bei der Stimme neu erkennen lassen oder eine "
+                       "MusicXML-Datei von Hand hochladen." if o["fehler"] else ""))
+    e = einstellungen()
+    if not mail_eingerichtet(e):
+        liste.append(E("E-Mail-Import", "nicht eingerichtet", "grau"))
+    else:
+        letzte = eins("SELECT * FROM mail_protokoll ORDER BY id DESC LIMIT 1")
+        minuten = mail_intervall(e)
+        ampel, hinweis = "gruen", ""
+        try:
+            alter = (datetime.now() - datetime.strptime(e["mail_zuletzt"] or "", "%d.%m.%Y %H:%M")).total_seconds()
+        except ValueError:
+            alter = None
+        if letzte and not letzte["ok"]:
+            ampel, hinweis = "gelb", f"Letzter Abruf meldete: {letzte['text']}"
+        elif minuten and (alter is None or alter > max(3 * minuten * 60, 3600)):
+            ampel, hinweis = "gelb", "Der automatische Abruf läuft nicht (Postfach-Passwort geändert? Server neu starten?)."
+        text = f"zuletzt {e['mail_zuletzt'] or 'noch nie'} · " + (f"alle {minuten} Min." if minuten else "nur von Hand")
+        liste.append(E("E-Mail-Import", text, ampel, hinweis))
+    zahlen = eins("""SELECT (SELECT COUNT(*) FROM stuecke WHERE geloescht IS NULL) stuecke,
+                            (SELECT COUNT(*) FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                             WHERE st.geloescht IS NULL) stimmen,
+                            (SELECT COUNT(*) FROM stuecke WHERE geloescht IS NOT NULL) papierkorb""")
+    belegt = zustand.zwischengespeichert("datengroesse", 600, lambda: zustand.ordner_groesse(DATEN))
+    liste.append(E("Daten", f"{zahlen['stuecke']} Stücke · {zahlen['stimmen']} Stimmen · "
+                            f"{zustand.groesse(os.path.getsize(DB_PFAD))} Datenbank · {zustand.groesse(belegt)} insgesamt"
+                            + (f" · {zahlen['papierkorb']} im Papierkorb" if zahlen["papierkorb"] else ""), "gruen"))
+    b = eins("""SELECT COUNT(*) n, SUM(aktiv) aktiv, SUM(CASE WHEN aktiv=1 AND passwort_aendern=1 THEN 1 ELSE 0 END) start,
+                SUM(CASE WHEN aktiv=1 AND rolle='admin' THEN 1 ELSE 0 END) admins FROM benutzer""")
+    liste.append(E("Benutzer", f"{b['aktiv'] or 0} aktiv von {b['n']} · {b['admins'] or 0} Administrator(en)"
+                               + (f" · {b['start']} noch mit Startpasswort" if b["start"] else ""),
+                   "gruen", "Ehemalige Mitglieder unter „Benutzer“ deaktivieren oder löschen." ))
+    return liste
+
+
+def server_pruefen():
+    return zustand.ergebnis(zustand.system_pruefen(DATEN, BASIS) + app_pruefungen())
+
+
+@app.route("/server")
+@admin_noetig
+def server_zustand():
+    liste, schlimmste = server_pruefen()
+    with zustand._sperre:
+        zustand._cache["gesamt"] = (time.time(), (liste, schlimmste))
+    return render_template("server.html", liste=liste, schlimmste=schlimmste,
+                           zeit=datetime.now().strftime("%d.%m.%Y %H:%M:%S"))
 
 
 # --------------------------------------------------------------------------- Musikant

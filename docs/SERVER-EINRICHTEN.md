@@ -232,6 +232,13 @@ Als Admin anmelden:
 | Server neu starten / ausschalten | `sudo reboot` / `sudo poweroff` |
 | Sicherung von Hand | `bash notenarchiv/linux/sichern.sh` |
 | Sicherung zurückspielen | `bash notenarchiv/linux/wiederherstellen.sh ~/notenarchiv-sicherungen/<datei>.tar.gz` |
+| Festplatten-Prüfung einrichten (einmalig, macht `aktualisieren.sh` sonst selbst) | `bash notenarchiv/linux/festplatte_einrichten.sh` |
+
+**Auf einen Blick:** Im Notenarchiv zeigt der Reiter **Server** (nur Administrator) Speicherplatz, letzte Sicherung,
+Festplatten-Gesundheit, Speicher, Temperatur, „Neustart nötig“ u.a. mit Ampel. Steht dort etwas auf Rot, erscheint
+eine Warnung oben auf jeder Seite. Die Festplatten-Gesundheit prüft ein kleines Programm täglich um 04:00 als root
+(`/usr/local/sbin/notenarchiv-festplatte`, Ergebnis in `/var/lib/notenarchiv/festplatte.json`) – die App selbst
+bekommt dafür keine Root-Rechte.
 
 **Sicherungen auf deinen PC holen** (z.B. einmal im Monat, in PowerShell am Windows-PC):
 
