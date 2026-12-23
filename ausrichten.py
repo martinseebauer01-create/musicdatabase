@@ -9,6 +9,7 @@ Seiten ohne Notenlinien (Titelblatt, Text) und am Computer gesetzte PDFs bleiben
 Nur Pillow und pypdf, keine weiteren Pakete."""
 import io
 import math
+import re
 
 MIN_WINKEL = 0.3         # kleiner: kaum sichtbar, neu komprimieren lohnt nicht
 MAX_WINKEL = 8.0         # größer: eher keine Notenseite / Fehlmessung
@@ -33,8 +34,8 @@ def _schaerfe(tinte, winkel):
     # nur die Mitte: Ecken, die beim Drehen leer werden, verfälschen sonst das Profil
     gedreht = gedreht.crop((b // 6, h // 12, b - b // 6, h - h // 12))
     werte = list(gedreht.resize((1, gedreht.size[1]), Image.BOX).getdata())
-    mittel = sum(werte) / len(werte)
-    return sum((v - mittel) ** 2 for v in werte) / len(werte)
+    # Wechsel von Zeile zu Zeile: dünne Linien ergeben viele, ein breiter Schatten (Buchfalz) nur zwei
+    return sum((b - a) ** 2 for a, b in zip(werte, werte[1:])) / len(werte)
 
 
 def _bester_winkel(tinte, von, bis, schritt):
@@ -58,8 +59,9 @@ def lage_messen(bild):
     quer = klein.transpose(Image.ROTATE_90)
     w90, s90 = _bester_winkel(quer, -MAX_WINKEL, MAX_WINKEL, 1.0)
     drehung = 90 if s90 > 1.6 * s0 else 0
-    if max(s0, s90) < 40:                                     # kaum Struktur: leere Seite o.ä.
-        return 0, 0.0, "keine Notenlinien gefunden"
+    if max(s0, s90) < 40:                                     # kaum Struktur: Titelblatt, Textseite, leer
+        drehung = _schrift_lage_ganz(bild)
+        return (drehung or 0), 0.0, ("Lage aus der Schrift bestimmt" if drehung is not None else "keine Notenlinien gefunden")
     # 2. Schräglage genauer (auf etwas größerem Bild)
     mittel = _tinte(bild, 1800)
     if drehung:
@@ -74,14 +76,196 @@ def lage_messen(bild):
         gerade = gerade.transpose(Image.ROTATE_90)
     if winkel:
         gerade = gerade.rotate(winkel, resample=Image.BILINEAR, fillcolor=255)
-    stimmen = _kopf_stimmen(gerade)
-    if stimmen is not None and stimmen < 0:
-        drehung = (drehung + 180) % 360
-    if stimmen is None:
-        hinweis = "Notenzeilen zu unklar für die Kopf-Prüfung"
+    #    … und steht die Schrift (Titel, Stimme, Komponist, Copyright) verkehrt? Die Schrift entscheidet,
+    #    wenn sie eindeutig ist; sonst der Notenschlüssel.
+    schrift = schrift_lage(gerade)
+    stimmen = _kopf_stimmen(gerade) if schrift is None else None
+    hinweis = ""
+    if schrift is not None:
+        kopfueber = schrift < 0
+        hinweis = "Lage aus der Schrift bestimmt"
+    elif stimmen is not None:
+        kopfueber = stimmen < 0
+        hinweis = "Lage aus den Notenschlüsseln bestimmt"
     else:
-        hinweis = ""
+        ganz = schrift_lage(gerade, ganze_seite=True)      # z.B. Titelblatt: Schrift mitten auf der Seite
+        kopfueber = ganz is not None and ganz < 0
+        hinweis = "Lage aus der Schrift bestimmt" if ganz is not None else "auf-dem-Kopf-Prüfung unklar"
+    if kopfueber:
+        drehung = (drehung + 180) % 360
     return drehung, winkel, hinweis
+
+
+# ---------------------------------------------------------------- Doppelseiten
+
+def _linien_zeilen(profil, schwelle=0.45):
+    """Mitten der Notenlinien (Zeilen mit sehr viel Tinte) und dazwischenliegende Zwischenräume."""
+    linien, start = [], None
+    for y, v in enumerate(profil + [0]):
+        if v >= schwelle and start is None:
+            start = y
+        elif v < schwelle and start is not None:
+            linien.append((start + y - 1) // 2)
+            start = None
+    raeume = [(a + b) // 2 for a, b in zip(linien, linien[1:]) if 3 <= b - a <= 40]   # innerhalb eines Systems
+    return linien, raeume
+
+
+def doppelseite_mitte(gerade):
+    """Bei zwei nebeneinander eingescannten Notenseiten: x-Position des Schnitts (Pixel), sonst None.
+
+    Eine echte Querseite (z.B. Marschbuch) hat Notenlinien, die durch die Mitte laufen. Bei einer Doppelseite
+    gibt es dort einen Streifen ohne Notenlinien – weißer Rand oder dunkler Buchfalz: In beiden Fällen sind die
+    Zeilen der Linien dort nicht dunkler als die Zwischenräume."""
+    from PIL import Image
+    b0, h0 = gerade.size
+    if b0 < 1.15 * h0:
+        return None
+    f = 1600 / b0
+    tinte = gerade.convert("L").resize((1600, max(1, round(h0 * f))), Image.BOX).point(lambda v: 255 if v < 160 else 0)
+    b, h = tinte.size
+    seiten = []
+    for xa, xb in ((0.08, 0.40), (0.60, 0.92)):
+        streifen = tinte.crop((int(b * xa), 0, int(b * xb), h))
+        profil = [v / 255 for v in streifen.resize((1, h), Image.BOX).getdata()]
+        linien, raeume = _linien_zeilen(profil)
+        seiten.append((linien, raeume) if len(linien) >= 10 and raeume else None)
+    if not any(seiten):
+        return None
+    werte = []
+    for x in range(int(b * 0.28), int(b * 0.72), 2):
+        spalte = [v / 255 for v in tinte.crop((x, 0, x + 3, h)).resize((1, h), Image.BOX).getdata()]
+        kontrast = 0.0
+        for seite in seiten:
+            if seite:
+                linien, raeume = seite
+                dunkel = sum(max(spalte[max(0, y - 1):y + 2]) for y in linien) / len(linien)
+                hell = sum(spalte[y] for y in raeume) / len(raeume)
+                kontrast = max(kontrast, dunkel - hell)
+        werte.append((x, kontrast))
+    # Streifen ohne Notenlinien (mind. 1 % der Breite), der Mitte am nächsten
+    laeufe, start = [], None
+    for x, k in werte + [(None, 1.0)]:
+        if k < 0.25 and start is None:
+            start = x
+        elif k >= 0.25 and start is not None:
+            laeufe.append((start, ende))
+            start = None
+        if k < 0.25:
+            ende = x
+    laeufe = [(a, e) for a, e in laeufe if e - a >= 0.01 * b]
+    if not laeufe:
+        return None
+    mitte = b / 2
+    a, e = min(laeufe, key=lambda l: 0 if l[0] <= mitte <= l[1] else min(abs(l[0] - mitte), abs(l[1] - mitte)))
+    if all(seiten):
+        x = (a + e) / 2
+    else:                                   # nur eine Hälfte hat Noten: so nah wie möglich an der Mitte
+        x = min(max(mitte, a), e)
+    if not 0.3 * b <= x <= 0.7 * b:
+        return None
+    return round(x / f)
+
+
+# ---------------------------------------------------------------- Schrift: steht sie richtig herum?
+
+SCHRIFT_MIN = 10          # so viele sicher erkannte Buchstaben braucht eine Entscheidung
+SCHRIFT_FAKTOR = 3        # … und so viel deutlicher muss eine Richtung sein
+
+
+def _ocr():
+    """pytesseract, wenn Tesseract installiert ist, sonst None."""
+    try:
+        import ocr
+        if not ocr.verfuegbar():
+            return None
+        import pytesseract
+        return pytesseract
+    except Exception:
+        return None
+
+
+def _buchstaben(tess, bild):
+    """Wie viele Buchstaben liest Tesseract mit hoher Sicherheit als echte Wörter?"""
+    import ocr
+    try:
+        daten = tess.image_to_data(bild, lang=ocr._sprache, config="--psm 11", output_type=tess.Output.DICT)
+    except Exception:
+        return 0
+    summe = 0
+    for wort, sicher in zip(daten["text"], daten["conf"]):
+        wort = (wort or "").strip()
+        try:
+            sicher = float(sicher)
+        except (TypeError, ValueError):
+            continue
+        buchstaben = sum(ch.isalpha() for ch in wort)
+        if sicher >= 70 and buchstaben >= 3 and buchstaben / len(wort) >= 0.75:
+            summe += buchstaben
+    return summe
+
+
+def _schrift_streifen(gerade):
+    """Kopf- und Fußbereich der Seite (dort steht die Schrift), verkleinert für schnelles Lesen."""
+    from PIL import Image
+    g = gerade.convert("L")
+    if g.size[0] > 2000:
+        f = 2000 / g.size[0]
+        g = g.resize((2000, round(g.size[1] * f)), Image.LANCZOS)
+    b, h = g.size
+    return [g.crop((0, 0, b, int(h * 0.17))), g.crop((0, int(h * 0.83), b, h))]
+
+
+def schrift_lage(gerade, ganze_seite=False):
+    """+1: Schrift steht richtig, -1: steht auf dem Kopf, None: keine eindeutige Schrift / kein Tesseract.
+    Gelesen werden Kopf- und Fußbereich (dort steht bei Noten die Schrift) oder die ganze Seite."""
+    from PIL import Image
+    tess = _ocr()
+    if tess is None:
+        return None
+    if ganze_seite:
+        g = gerade.convert("L")
+        f = min(1.0, 2000 / max(g.size))
+        streifen = [g.resize((round(g.size[0] * f), round(g.size[1] * f)), Image.LANCZOS) if f < 1 else g]
+    else:
+        streifen = _schrift_streifen(gerade)
+    auf = sum(_buchstaben(tess, s) for s in streifen)
+    kopf = sum(_buchstaben(tess, s.transpose(Image.ROTATE_180)) for s in streifen)
+    if auf >= SCHRIFT_MIN and auf >= SCHRIFT_FAKTOR * kopf:
+        return 1
+    if kopf >= SCHRIFT_MIN and kopf >= SCHRIFT_FAKTOR * auf:
+        return -1
+    return None
+
+
+def _schrift_lage_ganz(bild):
+    """Seite ohne Notenlinien (Titelblatt, Text): Drehung (0/90/180/270, gegen den Uhrzeigersinn) aus der
+    Schrift, oder None. Erst Tesseracts eigene Lageerkennung, sonst alle vier Richtungen probelesen."""
+    from PIL import Image
+    tess = _ocr()
+    if tess is None:
+        return None
+    g = bild.convert("L")
+    if max(g.size) > 2000:
+        f = 2000 / max(g.size)
+        g = g.resize((round(g.size[0] * f), round(g.size[1] * f)), Image.LANCZOS)
+    try:
+        osd = tess.image_to_osd(g, config="--psm 0")
+        dreh = int(re.search(r"Rotate:\s*(\d+)", osd).group(1))
+        sicher = float(re.search(r"Orientation confidence:\s*([\d.]+)", osd).group(1))
+        if sicher >= 2:
+            return (360 - dreh) % 360                     # Tesseract: im Uhrzeigersinn
+    except Exception:
+        pass
+    punkte = {}
+    for d in (0, 90, 180, 270):
+        probe = g.transpose({90: Image.ROTATE_90, 180: Image.ROTATE_180, 270: Image.ROTATE_270}[d]) if d else g
+        punkte[d] = _buchstaben(tess, probe)
+    beste = max(punkte, key=punkte.get)
+    zweite = max(v for d, v in punkte.items() if d != beste)
+    if punkte[beste] >= SCHRIFT_MIN and punkte[beste] >= SCHRIFT_FAKTOR * zweite:
+        return beste
+    return None
 
 
 def _kopf_stimmen(gerade):
@@ -167,16 +351,17 @@ def bild_ausrichten(bild, drehung, winkel):
     return bild
 
 
-def pdf_ausrichten(quelle, ziel=None, seiten_drehung=None):
-    """Richtet alle eingescannten Seiten aus. Schreibt nach 'ziel' (Standard: quelle überschreiben), aber nur
-    wenn sich etwas ändert. seiten_drehung: {seitennr (0-basiert): (drehung, winkel)} statt selbst zu messen.
-    Rückgabe: Liste je geänderter Seite {seite, drehung, winkel}."""
+def pdf_ausrichten(quelle, ziel=None, seiten_drehung=None, teilen=True):
+    """Richtet alle eingescannten Seiten aus und teilt Doppelseiten. Schreibt nach 'ziel' (Standard: quelle
+    überschreiben), aber nur wenn sich etwas ändert. seiten_drehung: {seitennr (0-basiert): (drehung, winkel)}
+    statt selbst zu messen (dann wird nicht geteilt).
+    Rückgabe: Liste je geänderter Seite {seite, drehung, winkel, neu: [neue Seitennummern]}."""
     from pypdf import PdfReader, PdfWriter
     leser = PdfReader(quelle)
     schreiber = PdfWriter()
     aenderungen = []
     for i, seite in enumerate(leser.pages):
-        neu = None
+        neue = []
         bild = _seitenbild(seite)
         # Gemessen wird am rohen Bild; ein /Rotate-Kennzeichen der Seite fällt beim Neuschreiben weg
         alt = int(seite.get("/Rotate", 0) or 0) % 360
@@ -188,20 +373,33 @@ def pdf_ausrichten(quelle, ziel=None, seiten_drehung=None):
         if bild is not None:
             if seiten_drehung is not None:
                 drehung, winkel = seiten_drehung.get(i, (0, 0.0))
+                drehung = (drehung - alt) % 360          # von Hand: bezogen auf die angezeigte Seite
             else:
                 drehung, winkel, _ = lage_messen(bild)
-            if seiten_drehung is not None:
-                drehung = (drehung - alt) % 360          # von Hand: bezogen auf die angezeigte Seite
-            if drehung or winkel or alt:
-                gesamt = drehung
-                b, h = float(seite.mediabox.width), float(seite.mediabox.height)
-                ausgerichtet = bild_ausrichten(bild, gesamt, winkel)
-                # Seitengröße so, dass das Seitenverhältnis zum Bild passt
-                ba, ha = ausrichten_groesse(b, h, ausgerichtet.size)
-                neu = _neue_seite(ausgerichtet, ba, ha)
+            # Auflösung des Scans: daraus die Seitengröße jedes neuen Bildes
+            b, h = float(seite.mediabox.width), float(seite.mediabox.height)
+            dpi = max(bild.size) / (max(b, h) / 72) if max(b, h) else 300
+            ausgerichtet = bild_ausrichten(bild, drehung, winkel) if (drehung or winkel or alt) else bild
+            mitte = doppelseite_mitte(ausgerichtet.convert("L")) if teilen and seiten_drehung is None else None
+            if mitte:
+                haelften = [ausgerichtet.crop((0, 0, mitte, ausgerichtet.size[1])),
+                            ausgerichtet.crop((mitte, 0, ausgerichtet.size[0], ausgerichtet.size[1]))]
+                for teil in haelften:              # jede Hälfte für sich gerade rücken
+                    d2, w2, _ = lage_messen(teil)
+                    if d2 in (0, 180) and (d2 or w2):
+                        teil = bild_ausrichten(teil, d2, w2)
+                    neue.append(_neue_seite(teil, teil.size[0] / dpi * 72, teil.size[1] / dpi * 72))
+            elif drehung or winkel or alt:
+                neue.append(_neue_seite(ausgerichtet, ausgerichtet.size[0] / dpi * 72, ausgerichtet.size[1] / dpi * 72))
+            if neue:
                 # gemeldet wird die Drehung der angezeigten Seite (ein altes /Rotate drehte im Uhrzeigersinn)
-                aenderungen.append({"seite": i + 1, "drehung": (gesamt + alt) % 360, "winkel": winkel})
-        schreiber.add_page(neu if neu is not None else seite)
+                aenderungen.append({"seite": i + 1, "drehung": (drehung + alt) % 360, "winkel": winkel,
+                                    "geteilt": len(neue) > 1})
+        start = len(schreiber.pages) + 1
+        for n in (neue or [seite]):
+            schreiber.add_page(n)
+        if neue and aenderungen and aenderungen[-1]["seite"] == i + 1:
+            aenderungen[-1]["neu"] = list(range(start, start + len(neue)))
     if aenderungen:
         puffer = io.BytesIO()
         schreiber.write(puffer)
@@ -230,5 +428,7 @@ def beschreibung(aenderungen):
                      [a["drehung"]])
         if a["winkel"]:
             t.append(f"{abs(a['winkel']):.1f}° gerade gerückt".replace(".", ","))
+        if a.get("geteilt"):
+            t.append("Doppelseite in zwei Seiten geteilt")
         teile.append(f"S. {a['seite']} " + " und ".join(t))
     return "Scan ausgerichtet: " + "; ".join(teile) + "."

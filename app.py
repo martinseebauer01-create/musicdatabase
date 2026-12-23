@@ -1254,6 +1254,42 @@ def notizen_drehen(sid, drehung, alt_format):
                      (json.dumps(striche, separators=(",", ":")), n["benutzer_id"], sid, n["seite"]))
 
 
+def notizen_umnummerieren(sid, aenderungen, seiten_vorher):
+    """Nach dem Teilen von Doppelseiten: Notizen auf die neuen Seitennummern legen. Striche auf einer geteilten
+    Seite kommen auf die linke oder rechte neue Seite (nach ihrem ersten Punkt) und werden gestreckt."""
+    geteilt = {a["seite"]: a["neu"] for a in aenderungen if a.get("geteilt") and a.get("neu")}
+    if not geteilt:
+        return
+    plan, neu = {}, 1
+    for alt in range(1, seiten_vorher + 1):
+        plan[alt] = geteilt.get(alt, [neu])
+        neu = plan[alt][-1] + 1
+    zeilen = alle("SELECT * FROM notizen WHERE stimme_id=?", sid)
+    db().execute("DELETE FROM notizen WHERE stimme_id=?", (sid,))
+    neue = {}
+    for n in zeilen:
+        try:
+            striche = json.loads(n["striche"])
+        except ValueError:
+            continue
+        ziel = plan.get(n["seite"], [n["seite"]])
+        for st in striche:
+            p = st.get("p") or []
+            if len(ziel) == 2 and len(p) >= 2:
+                rechts = p[0] >= 5000
+                st["p"] = [round(min(10000, max(0, (v - (5000 if rechts else 0)) * 2))) if i % 2 == 0 else v
+                           for i, v in enumerate(p)]
+                if isinstance(st.get("b"), (int, float)):
+                    st["b"] = st["b"] * 2                    # relativ zur (jetzt halb so breiten) Seite
+                seite = ziel[1 if rechts else 0]
+            else:
+                seite = ziel[0]
+            neue.setdefault((n["benutzer_id"], seite), {"striche": [], "zeit": n["zeit"]})["striche"].append(st)
+    for (bid, seite), w in neue.items():
+        db().execute("INSERT OR REPLACE INTO notizen(benutzer_id, stimme_id, seite, striche, zeit) VALUES(?,?,?,?,?)",
+                     (bid, sid, seite, json.dumps(w["striche"], separators=(",", ":")), w["zeit"]))
+
+
 @app.route("/stimme/<int:sid>/ausrichten", methods=["POST"])
 @archivar_noetig
 def stimme_ausrichten(sid):
@@ -1291,14 +1327,16 @@ def stimme_ausrichten(sid):
     db().execute("UPDATE stimmen SET datei=?, musicxml_zeilen=NULL WHERE id=?", (neu_name, sid))
     if len(gedreht) == 1:
         notizen_drehen(sid, gedreht.pop(), breite / hoehe if hoehe else 1)
+    notizen_umnummerieren(sid, aenderungen, len(leser.pages))
     meldung = ausrichten.beschreibung(aenderungen)
     # Noten aus einem verdrehten Scan sind wertlos: neu erkennen (von Hand hochgeladene bleiben)
-    if any(a["drehung"] for a in aenderungen) and funktion("omr") and row["omr_status"] in ("fertig", "fehler"):
+    if any(a["drehung"] or a.get("geteilt") for a in aenderungen) and funktion("omr") \
+            and row["omr_status"] in ("fertig", "fehler"):
         db().execute("UPDATE stimmen SET omr_status='wartet', omr_meldung='' WHERE id=?", (sid,))
         meldung += " Die Noten werden neu erkannt."
     db().commit()
     dateien_loeschen_falls_unbenutzt([row["datei"]])
-    if any(a["drehung"] for a in aenderungen) and funktion("omr"):
+    if any(a["drehung"] or a.get("geteilt") for a in aenderungen) and funktion("omr"):
         omr_im_hintergrund()
     flash(meldung, "ok")
     return redirect(url_for("stimme_bearbeiten", sid=sid))
