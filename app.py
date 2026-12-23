@@ -228,6 +228,15 @@ def db_init():
         con.execute("ALTER TABLE stimmen ADD COLUMN omr_status TEXT NOT NULL DEFAULT 'wartet'")
     if "omr_meldung" not in spalten:
         con.execute("ALTER TABLE stimmen ADD COLUMN omr_meldung TEXT DEFAULT ''")
+    # Junior-Stimmen einheitlich schreiben ("Klarinette in B (Junior)" -> "Junior-Klarinette in B")
+    for tabelle, spalte in (("stimmen", "stimme"), ("stimmen_wahl", "stimme_name")):
+        try:
+            for rid, name in con.execute(f"SELECT rowid, {spalte} FROM {tabelle} WHERE {spalte} LIKE '%junior%'").fetchall():
+                neu = normalisiere_stimme(name)
+                if neu != name:
+                    con.execute(f"UPDATE {tabelle} SET {spalte}=? WHERE rowid=?", (neu, rid))
+        except sqlite3.OperationalError:
+            pass                      # Tabelle gibt es in sehr alten Datenbanken noch nicht
     if "sortierung" not in {r[1] for r in con.execute("PRAGMA table_info(mappen)")}:
         con.execute("ALTER TABLE mappen ADD COLUMN sortierung TEXT DEFAULT 'alphabet'")  # oder 'eigene'
     freigabe_spalten = {r[1] for r in con.execute("PRAGMA table_info(mappe_freigaben)")}
@@ -613,7 +622,8 @@ def sortierschluessel(stimme):
     namen = instrument_liste()
     f = familie(stimme)
     rang = namen.index(f) if f in namen else len(namen)
-    return (0 if stimme else 1, rang, _nummer(stimme), (stimme or "").casefold())
+    junior = 1 if "junior" in (stimme or "").casefold() else 0    # Junior-Stimmen nach den normalen
+    return (0 if stimme else 1, rang, junior, _nummer(stimme), (stimme or "").casefold())
 
 
 def ist_partitur(stimme):
@@ -659,8 +669,9 @@ def _nummer(stimme):
 
 def passt_zu(stimme, vorgabe):
     """Passt eine konkrete Stimme ("1. Posaune in C") zur Vorgabe ("1. Posaune")?"""
+    junior = lambda t: "junior" in (t or "").casefold()
     return (familie(stimme) == familie(vorgabe)
-            and _nummer(stimme) == _nummer(vorgabe))
+            and _nummer(stimme) == _nummer(vorgabe) and junior(stimme) == junior(vorgabe))
 
 
 def vorgabe_fuer(uid, stueck_id, mappe_id=None):

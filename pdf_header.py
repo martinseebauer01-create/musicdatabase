@@ -107,18 +107,22 @@ _OHNE_INSTRUMENT = re.compile(
 
 def finde_stimme(text):
     """Liefert (stimme, anteil) – anteil = wie viel der Zeile die Stimmenangabe ausmacht.
-    Junior-Stimmen (für Anfänger) sind eigene Stimmen: 'Junior Trompete in B' -> 'Trompete in B (Junior)',
+    Junior-Stimmen (für Anfänger) sind eigene Stimmen, einheitlich geschrieben:
+    'Junior Trompete in B', 'Trompete in B (Junior)' -> 'Junior-Trompete in B',
     ohne Instrument 'Junior 1 in B' -> 'Junior 1 in B'."""
     treffer = _finde_stimme(text)
     j = _JUNIOR.search(text or "")
-    if not j or (treffer and "junior" in treffer[0].casefold()):
+    if not j:
         return treffer
-    rest = re.sub(r"\s+", " ", (text[:j.start()] + " " + text[j.end():]).replace("()", "")).strip(" -–:")
+    rest = re.sub(r"\s*[-–]\s*$", " ", text[:j.start()]) + " " + re.sub(r"^\s*[-–]\s*", " ", text[j.end():])
+    rest = re.sub(r"\(\s*,\s*|,\s*\)", lambda m: "(" if "(" in m.group(0) else ")", rest)   # "(Melodie, )" -> "(Melodie)"
+    rest = re.sub(r"\s+", " ", re.sub(r"\(\s*\)", "", rest)).strip(" -–:")
     laenge = max(len(text.strip()), 1)
     innen = _finde_stimme(rest) if rest else None
     if innen:
         name = innen[0]
-        name = name[:-1] + ", Junior)" if name.endswith(")") else name + " (Junior)"
+        m = STIMME_RE.search(name)
+        name = name[:m.start("instr")] + "Junior-" + name[m.start("instr"):]   # "1. Junior-Trompete in B"
         return name, min(1.0, (innen[1] * len(rest) + len(j.group(0))) / laenge)
     m = _OHNE_INSTRUMENT.fullmatch(rest)
     if m and rest:                          # Junior-Stimme ohne Instrument ("Junior 1 in B"); "Junior" allein zählt nicht
@@ -211,12 +215,17 @@ def instrument_familie(stimme):
 
 def _stimme_merkmale(stimme):
     """'1. Klarinette in B (Melodie)' -> ('Klarinette', '1.', 'B', 'melodie'); leere Teile = nicht angegeben."""
-    m = STIMME_RE.search(normalisiere_stimme(stimme))      # "Junior Trompete" -> "Trompete (Junior)"
+    text = normalisiere_stimme(stimme)
+    junior = bool(_JUNIOR.search(text))
+    if junior:                                              # "1. Junior-Trompete in B" -> wie "1. Trompete in B"
+        j = _JUNIOR.search(text)
+        text = text[:j.start()] + text[j.end():].lstrip("-– ")
+    m = STIMME_RE.search(text)
     if not m:
         return None
     ton = m.group("ton1") or m.group("ton2") or ""
     return (instrument_familie(stimme), _ordnungszahl(m.group("pre")) or _ordnungszahl(m.group("post")),
-            _TONART.get(ton, ton), (m.group("zusatz") or "").strip().casefold())
+            _TONART.get(ton, ton), ((m.group("zusatz") or "").strip().casefold() + (" junior" if junior else "")).strip())
 
 
 def gleiche_stimme(a, b):
