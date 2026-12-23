@@ -430,3 +430,61 @@ table.zustand small { color: var(--grau); }
   color: var(--gelb); font-weight: 500; }
 .frage-knoepfe { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1.1rem; }
 .frage-knoepfe button { min-width: 7rem; }
+
+/* ---------------------------------------------------------------- Funktionen (Admin) */
+.funktionen-liste{display:grid;gap:.4rem;max-width:44rem}
+.funktion-zeile{display:flex;gap:.9rem;align-items:flex-start;padding:.7rem .3rem;border-bottom:1px solid #0001;cursor:pointer}
+.funktion-zeile small{color:var(--grau)}
+.schalter{position:relative;flex:0 0 auto;width:2.8rem;height:1.6rem;margin-top:.1rem}
+.schalter input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.schalter span{position:absolute;inset:0;border-radius:1rem;background:#c9c9c9;transition:background .15s}
+.schalter span::after{content:"";position:absolute;left:.2rem;top:.2rem;width:1.2rem;height:1.2rem;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:transform .15s}
+.schalter input:checked+span{background:var(--wiese)}
+.schalter input:checked+span::after{transform:translateX(1.2rem)}
+.schalter input:focus-visible+span{outline:3px solid var(--blau);outline-offset:2px}
+
+/* ---------------------------------------------------------------- Termine */
+.neuer-termin summary,.termin-bearbeiten summary{cursor:pointer}
+.termin-felder{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.6rem;margin:.8rem 0}
+.termin-felder label{display:flex;flex-direction:column;gap:.2rem;font-size:.9rem}
+.termin-felder .breit{grid-column:span 2}
+.termin-felder .ganz{grid-column:1/-1}
+@media (max-width:499px){.termin-felder .breit{grid-column:1/-1}}
+.termin-karte{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;border-left:6px solid var(--blau)}
+.termin-karte.auftritt{border-left-color:var(--rot)}
+.termin-karte.sonstiges{border-left-color:var(--gelb)}
+.termin-karte.vorbei{opacity:.7}
+.termin-datum{display:flex;flex-direction:column;align-items:center;min-width:4.2rem;text-decoration:none;color:inherit;line-height:1.15}
+.termin-datum .tag{font-size:.8rem;text-transform:uppercase;color:var(--grau)}
+.termin-datum b{font-family:var(--titel);font-size:1.7rem}
+.termin-datum span:last-child{font-size:.85rem}
+.termin-inhalt{flex:1 1 14rem;display:flex;flex-direction:column;gap:.2rem;align-items:flex-start}
+.termin-titel{font-size:1.1rem;color:inherit;text-decoration:none}
+.termin-zahlen{display:flex;gap:.8rem;font-size:.9rem;flex-wrap:wrap}
+.termin-zahlen .ja{color:var(--wiese)} .termin-zahlen .nein{color:var(--rot)} .termin-zahlen .offen{color:var(--grau)}
+.etikett.art-probe{background:var(--blau);color:#fff}
+.etikett.art-auftritt{background:var(--rot);color:#fff}
+.etikett.art-sonstiges{background:var(--gelb);color:#fff}
+.antwort-knoepfe{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.antwort-knoepfe input[name=bemerkung]{flex:1 1 14rem}
+.antwort-knoepfe .frage{font-weight:bold}
+.antwort-knoepfe button.zusage.gewaehlt{background:var(--wiese);color:#fff;border-color:var(--wiese)}
+.antwort-knoepfe button.absage.gewaehlt{background:var(--rot);color:#fff;border-color:var(--rot)}
+.antwort-knoepfe button:not(.gewaehlt):not(.link){opacity:.85}
+.vergangene{margin-top:1.5rem}
+.vergangene summary{cursor:pointer;color:var(--grau)}
+.termin-kopf{font-size:1.1rem}
+.termin-beschreibung{white-space:pre-line}
+.register-gitter{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.8rem}
+.register-karte{margin:0}
+.register-karte h3{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 .4rem}
+.register-karte h3 small{color:var(--grau);font-weight:normal}
+.register-karte.leer-warnung{border-top:4px solid var(--gelb)}
+.register-karte .klein{font-size:.85rem;margin:.2rem 0}
+.leute{list-style:none;margin:0;padding:0}
+.leute li{padding:.15rem 0}
+.leute li.ja{color:#2f6b1d} .leute li.nein{color:var(--rot);text-decoration:line-through;text-decoration-thickness:1px}
+.leute li.nein small{text-decoration:none;display:inline-block}
+.leute li.offen{color:var(--grau)}
+.leute li.ich{font-weight:bold}
+.leute li small{color:var(--grau);font-weight:normal}

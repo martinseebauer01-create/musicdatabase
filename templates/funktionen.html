@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block titel %}Funktionen{% endblock %}
+{% block inhalt %}
+<h1>Funktionen</h1>
+<p class="hinweis">Hier schaltest du Teile des Notenarchivs für die ganze Kapelle ein oder aus. Ausgeschaltete Funktionen
+  verschwinden aus allen Menüs und sind auch über ihre Adresse nicht erreichbar. Daten (z. B. Termine, Notizen) bleiben
+  erhalten und sind wieder da, sobald du die Funktion einschaltest.</p>
+<form method="post" class="karte funktionen-liste">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  {% for k, (name, text) in FUNKTIONEN.items() %}
+    <label class="funktion-zeile">
+      <span class="schalter"><input type="checkbox" name="{{ k }}" value="1" {{ 'checked' if funktion(k) }}><span></span></span>
+      <span><b>{{ name }}</b><br><small>{{ text }}</small></span>
+    </label>
+  {% endfor %}
+  <p><button class="primaer">Speichern</button></p>
+</form>
+{% endblock %}

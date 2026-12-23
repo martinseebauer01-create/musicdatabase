@@ -18,6 +18,7 @@
   </p>
 </form>
 
+{% if funktion('omr') %}
 <section class="karte mail-karte">
   <h3>🎼 Notenerkennung (MusicXML)</h3>
   <p>Jede Stimme bekommt neben der PDF automatisch eine MusicXML-Datei zum Weiterbearbeiten in MuseScore &amp; Co.</p>
@@ -37,6 +38,7 @@
     <span class="hinweis">Läuft der Server mit <code>server.py</code>, passiert das automatisch.</span>
   {% endif %}
 </section>
+{% endif %}
 
 <section class="karte mail-karte">
   <h3>📧 Direkt vom Drucker per E-Mail</h3>

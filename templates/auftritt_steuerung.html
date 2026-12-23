@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titel %}Auftritt{% endblock %}
+{% block titel %}Live{% endblock %}
 {% macro knopf(aktion, text, klasse='', stid=none) -%}
 <form method="post" class="inline">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="{{ aktion }}">
@@ -10,13 +10,13 @@
 {%- endmacro %}
 {% block inhalt %}
 <div class="zeile">
-  <h1>Auftritt</h1>
+  <h1>Live <small>Probe &amp; Auftritt</small></h1>
   {% if a %}
   <div class="knoepfe auftritt-jetzt">
     <span class="live-etikett">● Jetzt: <b>{{ a.titel }}</b></span>
     {{ knopf('zurueck', '◀ vorheriges') }}
     {{ knopf('weiter', 'nächstes ▶', 'primaer') }}
-    {{ knopf('beenden', 'Auftritt beenden', 'gefahr') }}
+    {{ knopf('beenden', 'Beenden', 'gefahr') }}
   </div>
   {% endif %}
 </div>

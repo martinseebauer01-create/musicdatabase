@@ -58,7 +58,9 @@ app = Flask(__name__)
 app.config.update(SECRET_KEY=_geheimschluessel(), MAX_CONTENT_LENGTH=500 * 1024 * 1024,
                   SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
-ROLLEN = {"admin": "Administrator", "archivar": "Archivar", "kapellmeister": "Kapellmeister", "musikant": "Musikant"}
+ROLLEN = {"admin": "Administrator", "archivar": "Archivar", "kapellmeister": "Kapellmeister",
+          "obmann": "Obmann/Organisation", "musikant": "Musikant"}
+SPIELER_ROLLEN = ("musikant", "obmann")     # spielen selbst mit: eigene Noten, Notizen, Live-Anwesenheit
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS benutzer(
@@ -66,7 +68,7 @@ CREATE TABLE IF NOT EXISTS benutzer(
   benutzername TEXT UNIQUE NOT NULL COLLATE NOCASE,
   name TEXT,
   passwort TEXT NOT NULL,
-  rolle TEXT NOT NULL CHECK(rolle IN ('admin','archivar','kapellmeister','musikant')),
+  rolle TEXT NOT NULL CHECK(rolle IN ('admin','archivar','kapellmeister','obmann','musikant')),
   aktiv INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS benutzer_stimmen(
   benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
@@ -141,6 +143,23 @@ CREATE TABLE IF NOT EXISTS mappe_freigaben(
 CREATE TABLE IF NOT EXISTS auftritt_vertretung(
   benutzer_id INTEGER PRIMARY KEY REFERENCES benutzer(id) ON DELETE CASCADE,
   fuer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS termine(
+  id INTEGER PRIMARY KEY,
+  titel TEXT NOT NULL,
+  art TEXT NOT NULL DEFAULT 'probe',
+  beginn TEXT NOT NULL,
+  ende TEXT DEFAULT '',
+  ort TEXT DEFAULT '',
+  beschreibung TEXT DEFAULT '',
+  erstellt_von INTEGER REFERENCES benutzer(id) ON DELETE SET NULL,
+  erstellt TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS termin_antworten(
+  termin_id INTEGER NOT NULL REFERENCES termine(id) ON DELETE CASCADE,
+  benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK(status IN ('ja','nein')),
+  bemerkung TEXT DEFAULT '',
+  zeit TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(termin_id, benutzer_id));
 CREATE TABLE IF NOT EXISTS notizen(
   benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
   stimme_id INTEGER NOT NULL REFERENCES stimmen(id) ON DELETE CASCADE,
@@ -173,13 +192,15 @@ def _db_schliessen(_exc):
 def db_init():
     con = sqlite3.connect(DB_PFAD)
     con.executescript(SCHEMA)
-    # Rolle "kapellmeister" in ältere Datenbanken aufnehmen (CHECK-Bedingung der Tabelle erneuern)
+    # Rollen "kapellmeister" und "obmann" in ältere Datenbanken aufnehmen (CHECK-Bedingung der Tabelle erneuern)
     sql = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='benutzer'").fetchone()[0]
-    if "kapellmeister" not in sql:
+    if "obmann" not in sql:
+        neu = re.sub(r"CHECK\(rolle IN \([^)]*\)\)",
+                     "CHECK(rolle IN ('admin','archivar','kapellmeister','obmann','musikant'))", sql)
         con.execute("PRAGMA foreign_keys = OFF")
         con.executescript(f"""
             BEGIN;
-            {sql.replace("CREATE TABLE benutzer", "CREATE TABLE benutzer_neu", 1).replace("'archivar','musikant'", "'archivar','kapellmeister','musikant'")};
+            {re.sub(r'^CREATE TABLE\s+(IF NOT EXISTS\s+)?["`\[]?benutzer["`\]]?', "CREATE TABLE benutzer_neu", neu, count=1)};
             INSERT INTO benutzer_neu SELECT * FROM benutzer;
             DROP TABLE benutzer;
             ALTER TABLE benutzer_neu RENAME TO benutzer;
@@ -268,6 +289,16 @@ class Benutzer(UserMixin):
         return self.rolle == "kapellmeister"
 
     @property
+    def spielt(self):
+        """Musikant oder Obmann: hat eigene Noten, Notizen, zählt bei der Anwesenheit."""
+        return self.rolle in SPIELER_ROLLEN
+
+    @property
+    def darf_termine(self):
+        """Termine anlegen, ändern, löschen."""
+        return self.rolle in ("admin", "kapellmeister", "obmann")
+
+    @property
     def sieht_alle_stimmen(self):
         """Archivar und Kapellmeister dürfen alle Stimmen sehen."""
         return self.rolle in ("admin", "archivar", "kapellmeister")
@@ -320,8 +351,14 @@ def _kontext():
             server = zustand.zwischengespeichert("gesamt", 60, server_pruefen)[1]
         except Exception:
             server = None
-    return {"offen_zu_pruefen": offen, "server": server,
-            "auftritt": auftritt_stand() if current_user.is_authenticated else None}
+    termine_offen = 0
+    if current_user.is_authenticated and funktion("termine") and current_user.rolle in TERMIN_ROLLEN:
+        termine_offen = eins("""SELECT COUNT(*) n FROM termine t WHERE t.beginn >= ? AND NOT EXISTS(
+                                  SELECT 1 FROM termin_antworten a WHERE a.termin_id=t.id AND a.benutzer_id=?)""",
+                             datetime.now().strftime("%Y-%m-%dT%H:%M"), current_user.id)["n"]
+    return {"offen_zu_pruefen": offen, "server": server, "termine_offen": termine_offen,
+            "auftritt": auftritt_stand() if current_user.is_authenticated and funktion("live") else None,
+            **_funktionen_fuer_vorlagen()}
 
 
 def auftritt_stand():
@@ -818,6 +855,43 @@ def einstellungen():
 def einstellung_setzen(**werte):
     for k, v in werte.items():
         db().execute("INSERT OR REPLACE INTO einstellungen(schluessel, wert) VALUES(?,?)", (k, str(v)))
+    g.pop("funktionen", None)
+
+
+# Funktionen, die der Admin für die ganze Kapelle ein- oder ausschalten kann (Standard: alle an)
+FUNKTIONEN = {
+    "termine": ("Termine", "Proben und Auftritte ansetzen; Musikanten melden sich an oder ab, die Anwesenheit "
+                "erscheint nach Registern geordnet."),
+    "live": ("Live (Probe & Auftritt)", "Der Kapellmeister schaltet ein Stück – bei allen öffnet sich sofort die "
+             "eigene Stimme. Zeigt auch, wer da ist und welche Stimme fehlt."),
+    "notizen": ("Handschriftliche Notizen", "Musikanten können mit Finger oder Stift auf ihre Noten schreiben."),
+    "omr": ("Notenerkennung (MusicXML)", "Erstellt aus jeder eingelesenen Stimme im Hintergrund eine MusicXML-Datei "
+            "für MuseScore & Co. Braucht viel Rechenleistung."),
+}
+
+
+def funktion(name):
+    """Ist die Funktion eingeschaltet? (je Anfrage einmal aus der Datenbank gelesen)"""
+    if "funktionen" not in g:
+        werte = {r["schluessel"][9:]: r["wert"] for r in alle("SELECT * FROM einstellungen WHERE schluessel LIKE 'funktion_%'")}
+        g.funktionen = {k: werte.get(k, "1") != "0" for k in FUNKTIONEN}
+    return g.funktionen.get(name, True)
+
+
+def _funktionen_fuer_vorlagen():
+    return {"funktion": funktion, "FUNKTIONEN": FUNKTIONEN}
+
+
+def funktion_noetig(name):
+    """Ausgeschaltete Funktionen gibt es nicht – auch nicht über die direkte Adresse."""
+    def deko(f):
+        @wraps(f)
+        def inner(*a, **kw):
+            if not funktion(name):
+                abort(404)
+            return f(*a, **kw)
+        return inner
+    return deko
 
 
 def mail_eingerichtet(e=None):
@@ -1069,6 +1143,8 @@ def omr_stand():
 
 def omr_verarbeiten(ausgabe=None, stopp=None, max_anzahl=None):
     """Wartende Stimmen nacheinander erkennen. Gibt die Anzahl verarbeiteter Stimmen zurück."""
+    if not funktion("omr"):                # vom Admin ausgeschaltet: Stimmen warten einfach
+        return 0
     if not OMR_SPERRE.acquire(blocking=False):
         return 0
     try:
@@ -1120,6 +1196,7 @@ def omr_im_hintergrund():
 
 @app.route("/omr/starten", methods=["POST"])
 @archivar_noetig
+@funktion_noetig("omr")
 def omr_starten():
     stand = omr_stand()
     if not stand["programm"]:
@@ -1143,6 +1220,8 @@ def stimme_musicxml(sid):
         row = eins("SELECT * FROM stimmen WHERE id=?", sid) or abort(404)
         aktion = request.form.get("aktion")
         if aktion == "neu":
+            if not funktion("omr"):
+                abort(404)
             db().execute("UPDATE stimmen SET omr_status='wartet', omr_meldung='' WHERE id=?", (sid,))
             db().commit()
             flash("Die Stimme wird neu erkannt (im Hintergrund).", "ok")
@@ -1516,7 +1595,7 @@ def mappe(mid):
     freigegeben = {r["benutzer_id"]: r["stimme"] or "" for r in alle(
         "SELECT benutzer_id, stimme FROM mappe_freigaben WHERE mappe_id=?", mid)}
     musikanten = []
-    for b in alle("SELECT * FROM benutzer WHERE rolle='musikant' AND aktiv=1 ORDER BY name, benutzername"):
+    for b in alle("SELECT * FROM benutzer WHERE rolle IN ('musikant','obmann') AND aktiv=1 ORDER BY name, benutzername"):
         tags = benutzer_instrumente(b["id"])
         fehlend = [st["titel"] for st in stuecke
                    if not any(familie(s["stimme"]) in tags for s in stimmen.get(st["id"], []))]
@@ -1556,7 +1635,7 @@ def mappe_musikanten(mid):
     """Für die Mappe freigegebene, aktive Musikanten mit Instrumenten und Standard-Stimme."""
     return alle("""SELECT b.*, f.stimme AS standard, f.eigene_stimme AS eigene
                    FROM benutzer b JOIN mappe_freigaben f ON f.benutzer_id=b.id
-                   WHERE f.mappe_id=? AND b.rolle='musikant' AND b.aktiv=1
+                   WHERE f.mappe_id=? AND b.rolle IN ('musikant','obmann') AND b.aktiv=1
                    ORDER BY b.name COLLATE NOCASE, b.benutzername""", mid)
 
 
@@ -1698,7 +1777,7 @@ def mappe_druck(mid):
 def musikanten():
     if request.method == "POST":
         uid = request.form.get("benutzer_id", type=int)
-        if eins("SELECT 1 FROM benutzer WHERE id=? AND rolle='musikant'", uid):
+        if eins("SELECT 1 FROM benutzer WHERE id=? AND rolle IN ('musikant','obmann')", uid):
             tags = [t for t in request.form.getlist("instrumente") if t in instrument_liste()]
             db().execute("DELETE FROM benutzer_instrumente WHERE benutzer_id=?", (uid,))
             for t in tags:
@@ -1707,7 +1786,7 @@ def musikanten():
             flash("Instrumente gespeichert.", "ok")
         return redirect(url_for("musikanten") + f"#m{uid}")
     liste = [{"b": b, "instrumente": set(benutzer_instrumente(b["id"]))}
-             for b in alle("SELECT * FROM benutzer WHERE rolle='musikant' ORDER BY name, benutzername")]
+             for b in alle("SELECT * FROM benutzer WHERE rolle IN ('musikant','obmann') ORDER BY name, benutzername")]
     vorhanden = {familie(r["stimme"]) for r in alle("SELECT DISTINCT stimme FROM stimmen")}
     return render_template("musikanten.html", liste=liste, familien=instrument_liste(), vorhanden=vorhanden)
 
@@ -1777,7 +1856,7 @@ def benutzer():
                          (bn, request.form.get("name", "").strip(), generate_password_hash(pw), r))
             db().commit()
             flash(f"Benutzer „{bn}“ angelegt." + (" Gib ihm unter „Musikanten“ seine Instrumente."
-                                                   if r == "musikant" else ""), "ok")
+                                                   if r in SPIELER_ROLLEN else ""), "ok")
         return redirect(url_for("benutzer"))
     return render_template("benutzer.html", liste=alle("SELECT * FROM benutzer ORDER BY rolle, name, benutzername"))
 
@@ -1825,7 +1904,9 @@ def app_pruefungen():
     E = zustand.eintrag
     liste = []
     o = omr_stand()
-    if not o["programm"]:
+    if not funktion("omr"):
+        liste.append(E("Notenerkennung", "vom Admin ausgeschaltet (Funktionen)", "grau"))
+    elif not o["programm"]:
         liste.append(E("Notenerkennung", "Audiveris nicht installiert – keine MusicXML-Dateien", "grau"))
     else:
         text = f"{o['fertig']} erkannt · {o['wartet']} warten" + (" (läuft gerade)" if o["aktiv"] else "") + \
@@ -1987,7 +2068,7 @@ def offline_daten():
     """Alles, was die Mappen-Ansicht eines Musikanten braucht – online wie offline dieselbe Grundlage.
     Offline gespeichert werden davon die PDFs seiner Stimme je Stück; die anderen Stimmen gibt es online."""
     mappen, fremde = [], {}
-    if current_user.rolle == "musikant":
+    if current_user.spielt:
         tags = current_user.instrumente()
         eigene_tags = set(tags)
         for m in alle("""SELECT m.*, f.stimme AS zugewiesen, f.eigene_stimme AS eigene FROM mappen m
@@ -2026,16 +2107,19 @@ def offline_daten():
                 if n:
                     fremde.setdefault(str(uid), {}).update(n)
     antwort = jsonify({"benutzer": current_user.id, "name": current_user.name,
-                       "instrumente": current_user.instrumente() if current_user.rolle == "musikant" else [],
+                       "instrumente": current_user.instrumente() if current_user.spielt else [],
                        "stand": datetime.now().isoformat(timespec="seconds"), "mappen": mappen,
-                       "notizen": notizen_laden(current_user.id) if current_user.rolle == "musikant" else {},
-                       "fremde_notizen": fremde})
+                       "notizen": notizen_laden(current_user.id)
+                       if current_user.spielt and funktion("notizen") else {},
+                       "fremde_notizen": fremde if funktion("notizen") else {},
+                       "funktionen": {"notizen": funktion("notizen")}})
     antwort.headers["Cache-Control"] = "no-store"
     return antwort
 
 
 @app.route("/notizen", methods=["POST"])
 @login_required
+@funktion_noetig("notizen")
 def notiz_speichern():
     """Handschriftliche Notizen einer Seite speichern (nur für den Musikanten selbst, nicht im Archiv).
     Wer offline geschrieben hat, schickt sie später – gewinnt der jüngere Stand."""
@@ -2108,10 +2192,195 @@ def stimme_waehlen():
     return redirect(url_for("meine_noten") + f"#st{stid}")
 
 
+# --------------------------------------------------------------------------- Funktionen (Admin)
+
+@app.route("/funktionen", methods=["GET", "POST"])
+@admin_noetig
+def funktionen():
+    """Admin schaltet Funktionen für die ganze Kapelle ein oder aus."""
+    if request.method == "POST":
+        einstellung_setzen(**{f"funktion_{k}": "1" if request.form.get(k) else "0" for k in FUNKTIONEN})
+        db().commit()
+        if not funktion("live"):       # ausgeschaltet: einen laufenden Auftritt beenden
+            db().execute("UPDATE auftritt SET aktiv=0, version=version+1 WHERE id=1")
+            db().execute("DELETE FROM auftritt_vertretung")
+            db().commit()
+        flash("Gespeichert.", "ok")
+        return redirect(url_for("funktionen"))
+    return render_template("funktionen.html")
+
+
+# --------------------------------------------------------------------------- Termine
+
+TERMIN_ROLLEN = ("musikant", "obmann", "kapellmeister")     # werden bei Terminen gefragt
+TERMIN_ARTEN = {"probe": "Probe", "auftritt": "Auftritt", "sonstiges": "Sonstiges"}
+WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+
+
+def jetzt_text():
+    return datetime.now().strftime("%Y-%m-%dT%H:%M")
+
+
+def termin_anzeige(t):
+    """Termin für die Vorlagen: Datum und Uhrzeit lesbar, vorbei ja/nein."""
+    try:
+        b = datetime.strptime(t["beginn"], "%Y-%m-%dT%H:%M")
+    except (TypeError, ValueError):
+        b = None
+    d = dict(t)
+    d["art_text"] = TERMIN_ARTEN.get(t["art"], t["art"])
+    d["datum_text"] = f"{WOCHENTAGE[b.weekday()]}, {b:%d.%m.%Y}" if b else t["beginn"]
+    d["zeit_text"] = (f"{b:%H:%M}" + (f"–{t['ende']}" if t["ende"] else "")) if b else ""
+    d["vorbei"] = t["beginn"] < jetzt_text()[:10] + "T00:00" if t["beginn"] else False
+    d["begonnen"] = t["beginn"] <= jetzt_text()
+    d["datum"], d["von"] = (t["beginn"].split("T") + [""])[:2]
+    return d
+
+
+def termin_formular():
+    """Eingaben aus dem Termin-Formular prüfen. Gibt (werte, fehler) zurück."""
+    f = request.form
+    titel = f.get("titel", "").strip()
+    art = f.get("art") if f.get("art") in TERMIN_ARTEN else "probe"
+    datum, von, bis = f.get("datum", "").strip(), f.get("von", "").strip(), f.get("bis", "").strip()
+    try:
+        datetime.strptime(f"{datum}T{von or '00:00'}", "%Y-%m-%dT%H:%M")
+        if bis:
+            datetime.strptime(bis, "%H:%M")
+    except ValueError:
+        return None, "Bitte Datum und Uhrzeit angeben."
+    if not titel:
+        titel = TERMIN_ARTEN[art]
+    return {"titel": titel[:120], "art": art, "beginn": f"{datum}T{von or '00:00'}", "ende": bis,
+            "ort": f.get("ort", "").strip()[:120], "beschreibung": f.get("beschreibung", "").strip()[:2000]}, None
+
+
+def termin_teilnehmer():
+    """Wer bei Terminen gefragt wird: alle aktiven Musikanten, Obmänner und Kapellmeister."""
+    return alle(f"""SELECT id, name, benutzername, rolle FROM benutzer
+                   WHERE aktiv=1 AND rolle IN ({",".join("?" * len(TERMIN_ROLLEN))})""", *TERMIN_ROLLEN)
+
+
+def termin_register(tid):
+    """Zu- und Absagen nach Registern geordnet (Dirigent zuerst, dann Partiturordnung)."""
+    antworten = {a["benutzer_id"]: a for a in alle("SELECT * FROM termin_antworten WHERE termin_id=?", tid)}
+    leute = {b["id"]: b for b in termin_teilnehmer()}
+    for uid in antworten:                  # auch wer geantwortet hat, aber sonst nicht gefragt wird (z.B. Admin)
+        if uid not in leute:
+            b = eins("SELECT id, name, benutzername, rolle FROM benutzer WHERE id=?", uid)
+            if b:
+                leute[uid] = b
+    reihenfolge = ["Dirigent"] + instrument_liste() + ["Ohne Register"]
+    gruppen = {}
+    for uid, b in leute.items():
+        inst = benutzer_instrumente(uid)
+        reg = "Dirigent" if b["rolle"] == "kapellmeister" else (inst[0] if inst else "Ohne Register")
+        a = antworten.get(uid)
+        eintrag = {"id": uid, "name": b["name"] or b["benutzername"], "weitere": inst[1:],
+                   "bemerkung": a["bemerkung"] if a else "", "ich": uid == current_user.id}
+        gr = gruppen.setdefault(reg, {"name": reg, "ja": [], "nein": [], "offen": []})
+        gr["ja" if a and a["status"] == "ja" else "nein" if a else "offen"].append(eintrag)
+    for gr in gruppen.values():
+        for k in ("ja", "nein", "offen"):
+            gr[k].sort(key=lambda e: e["name"].casefold())
+    return sorted(gruppen.values(), key=lambda gr: reihenfolge.index(gr["name"]) if gr["name"] in reihenfolge
+                  else len(reihenfolge))
+
+
+def termin_zahlen(tid):
+    z = {r["status"]: r["n"] for r in alle("SELECT status, COUNT(*) n FROM termin_antworten WHERE termin_id=? GROUP BY status", tid)}
+    gefragt = {b["id"] for b in termin_teilnehmer()}
+    beantwortet = {r["benutzer_id"] for r in alle("SELECT benutzer_id FROM termin_antworten WHERE termin_id=?", tid)}
+    return {"ja": z.get("ja", 0), "nein": z.get("nein", 0), "offen": len(gefragt - beantwortet)}
+
+
+def termin_liste(where, params, reihenfolge, limit=200):
+    meine = {a["termin_id"]: a for a in alle("SELECT * FROM termin_antworten WHERE benutzer_id=?", current_user.id)}
+    liste = []
+    for t in alle(f"SELECT * FROM termine WHERE {where} ORDER BY beginn {reihenfolge} LIMIT {int(limit)}", *params):
+        d = termin_anzeige(t)
+        d["meine"] = meine.get(t["id"])
+        d["zahlen"] = termin_zahlen(t["id"])
+        liste.append(d)
+    return liste
+
+
+@app.route("/termine", methods=["GET", "POST"])
+@login_required
+@funktion_noetig("termine")
+def termine():
+    if request.method == "POST":           # neuen Termin anlegen
+        if not current_user.darf_termine:
+            abort(403)
+        werte, fehler = termin_formular()
+        if fehler:
+            flash(fehler, "fehler")
+            return redirect(url_for("termine"))
+        db().execute("""INSERT INTO termine(titel, art, beginn, ende, ort, beschreibung, erstellt_von)
+                        VALUES(:titel, :art, :beginn, :ende, :ort, :beschreibung, :von)""", {**werte, "von": current_user.id})
+        db().commit()
+        flash(f"Termin „{werte['titel']}“ angelegt.", "ok")
+        return redirect(url_for("termine"))
+    heute = jetzt_text()[:10] + "T00:00"
+    return render_template("termine.html", kommende=termin_liste("beginn >= ?", (heute,), "ASC"),
+                           vergangene=termin_liste("beginn < ?", (heute,), "DESC", 20), arten=TERMIN_ARTEN)
+
+
+@app.route("/termine/<int:tid>", methods=["GET", "POST"])
+@login_required
+@funktion_noetig("termine")
+def termin(tid):
+    t = eins("SELECT * FROM termine WHERE id=?", tid) or abort(404)
+    if request.method == "POST":           # Termin ändern oder löschen
+        if not current_user.darf_termine:
+            abort(403)
+        if request.form.get("aktion") == "loeschen":
+            db().execute("DELETE FROM termine WHERE id=?", (tid,))
+            db().commit()
+            flash(f"Termin „{t['titel']}“ gelöscht.", "ok")
+            return redirect(url_for("termine"))
+        werte, fehler = termin_formular()
+        if fehler:
+            flash(fehler, "fehler")
+        else:
+            db().execute("""UPDATE termine SET titel=:titel, art=:art, beginn=:beginn, ende=:ende, ort=:ort,
+                            beschreibung=:beschreibung WHERE id=:id""", {**werte, "id": tid})
+            db().commit()
+            flash("Termin gespeichert.", "ok")
+        return redirect(url_for("termin", tid=tid))
+    meine = eins("SELECT * FROM termin_antworten WHERE termin_id=? AND benutzer_id=?", tid, current_user.id)
+    return render_template("termin.html", t=termin_anzeige(t), register=termin_register(tid), zahlen=termin_zahlen(tid),
+                           meine=meine, arten=TERMIN_ARTEN)
+
+
+@app.route("/termine/<int:tid>/antwort", methods=["POST"])
+@login_required
+@funktion_noetig("termine")
+def termin_antwort(tid):
+    """Für einen Termin an- oder abmelden (leer = Antwort zurücknehmen). Nach Beginn nicht mehr änderbar."""
+    t = eins("SELECT * FROM termine WHERE id=?", tid) or abort(404)
+    if termin_anzeige(t)["begonnen"]:
+        flash("Der Termin hat schon begonnen – die Antwort lässt sich nicht mehr ändern.", "fehler")
+    else:
+        status = request.form.get("status")
+        bemerkung = request.form.get("bemerkung", "").strip()[:200]
+        if status in ("ja", "nein"):
+            db().execute("""INSERT INTO termin_antworten(termin_id, benutzer_id, status, bemerkung, zeit)
+                            VALUES(?,?,?,?,CURRENT_TIMESTAMP)
+                            ON CONFLICT(termin_id, benutzer_id) DO UPDATE SET status=excluded.status,
+                              bemerkung=excluded.bemerkung, zeit=excluded.zeit""", (tid, current_user.id, status, bemerkung))
+        else:
+            db().execute("DELETE FROM termin_antworten WHERE termin_id=? AND benutzer_id=?", (tid, current_user.id))
+        db().commit()
+    ziel = request.form.get("zurueck")
+    return redirect(url_for("termin", tid=tid) if ziel == "termin" else url_for("termine") + f"#t{tid}")
+
+
 # --------------------------------------------------------------------------- Auftritt
 
 @app.route("/auftritt", methods=["GET", "POST"])
 @login_required
+@funktion_noetig("live")
 def auftritt():
     """Kapellmeister wählt das Stück – bei allen Musikanten öffnet sich ihre Stimme dazu."""
     if request.method == "POST":
@@ -2143,7 +2412,7 @@ def auftritt():
         daten = auftritt_daten(mid)
         return render_template("auftritt_steuerung.html", a=a, mappen=alle_mappen, mid=mid,
                                stuecke=mappe_stuecke(mid) if mid else [], daten=daten)
-    if current_user.rolle == "musikant":
+    if current_user.spielt:
         anwesend_melden(current_user.id)
     return render_template("auftritt.html", daten=auftritt_daten())
 
@@ -2269,7 +2538,7 @@ def auftritt_daten(mappe_id=None):
                         if kollege:
                             d["vorschlag"] = {"fuer": kollege["id"], "name": kollege["name"], "stimme": l["stimme"]}
                             break
-        if gewaehlt:
+        if gewaehlt and funktion("notizen"):
             d["notizen"] = notizen_laden(current_user.id, {gewaehlt["id"]}).get(str(gewaehlt["id"]), {})
             if fuer:
                 d["fremde_notizen"] = notizen_laden(fuer["id"], {gewaehlt["id"]}).get(str(gewaehlt["id"]), {})
@@ -2288,6 +2557,7 @@ def auftritt_daten(mappe_id=None):
 
 @app.route("/auftritt/vertretung", methods=["POST"])
 @login_required
+@funktion_noetig("live")
 def auftritt_vertreten():
     """Musikant spielt in diesem Auftritt für einen fehlenden Kollegen aus seinem Register (leer = für sich selbst)."""
     a = auftritt_stand()
@@ -2306,7 +2576,9 @@ def auftritt_vertreten():
 @app.route("/auftritt/stand")
 @login_required
 def auftritt_status():
-    if current_user.rolle == "musikant":
+    if not funktion("live"):
+        return jsonify({"aktiv": False, "version": -1})
+    if current_user.spielt:
         anwesend_melden(current_user.id)
     return jsonify(auftritt_daten(request.args.get("mappe", type=int)))
 

@@ -1,0 +1,12 @@
+{# Formular zum Anlegen und Ändern eines Termins; t = vorhandener Termin oder None #}
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="termin-felder">
+  <label>Art
+    <select name="art">{% for k, v in arten.items() %}<option value="{{ k }}" {{ 'selected' if t and t.art == k }}>{{ v }}</option>{% endfor %}</select></label>
+  <label class="breit">Titel <input name="titel" value="{{ t.titel if t else '' }}" placeholder="z. B. Gesamtprobe, Frühjahrskonzert" maxlength="120"></label>
+  <label>Datum <input type="date" name="datum" value="{{ t.datum if t else '' }}" required></label>
+  <label>von <input type="time" name="von" value="{{ t.von if t else '19:30' }}" required></label>
+  <label>bis <input type="time" name="bis" value="{{ t.ende if t else '' }}"></label>
+  <label class="breit">Ort <input name="ort" value="{{ t.ort if t else '' }}" placeholder="z. B. Probelokal" maxlength="120"></label>
+  <label class="ganz">Beschreibung <textarea name="beschreibung" rows="2" placeholder="Treffpunkt, Kleidung, Programm …">{{ t.beschreibung if t else '' }}</textarea></label>
+</div>

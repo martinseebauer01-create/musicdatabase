@@ -125,7 +125,7 @@
   function anzeigen(neu) {
     const wechsel = !stand || neu.stueck_id !== stand.stueck_id || neu.version !== stand.version;
     stand = neu;
-    $("[data-titel]").textContent = neu.aktiv ? neu.titel : "Kein Auftritt";
+    $("[data-titel]").textContent = neu.aktiv ? neu.titel : "Gerade läuft nichts";
     $("[data-live]").hidden = !neu.aktiv;
     const wahl = $("[data-wahl]"), einzel = $("[data-einzel]");
     wahl.replaceChildren(...neu.kandidaten.map(k => {
@@ -140,14 +140,14 @@
     const leer = $("[data-leer]");
     leer.hidden = !!neu.pdf;
     leer.textContent = !neu.aktiv
-      ? "Gerade läuft kein Auftritt. Sobald der Kapellmeister ein Stück startet, erscheinen hier automatisch die Noten – lass die Seite einfach offen."
+      ? "Gerade läuft keine Probe und kein Auftritt. Sobald der Kapellmeister ein Stück startet, erscheinen hier automatisch die Noten – lass die Seite einfach offen."
       : "In diesem Stück gibt es keine Stimme für deine Instrumente.";
     if (neu.pdf !== ansicht.url) ebenen.length = 0;
     ansicht.zeige(neu.pdf);
     ebenen.forEach(notizenZeichnen);
     nebenbei(neu);
     if (wechsel && ansicht.istVollbild && neu.aktiv) ansicht.kurzZeigen(4000);
-    document.title = (neu.aktiv ? neu.titel : "Auftritt") + " · Notenarchiv";
+    document.title = (neu.aktiv ? neu.titel : "Live") + " · Notenarchiv";
   }
 
   async function holen(erzwingen = false) {

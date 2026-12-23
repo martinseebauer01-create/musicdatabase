@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block titel %}{{ t.titel }}{% endblock %}
+{% block inhalt %}
+<p><a href="{{ url_for('termine') }}">‹ Alle Termine</a></p>
+<h1>{{ t.titel }} <small class="etikett art-{{ t.art }}">{{ t.art_text }}</small></h1>
+<p class="termin-kopf">📅 <b>{{ t.datum_text }}</b> · {{ t.zeit_text }}{% if t.ort %} · 📍 {{ t.ort }}{% endif %}</p>
+{% if t.beschreibung %}<p class="termin-beschreibung">{{ t.beschreibung }}</p>{% endif %}
+
+<section class="karte meine-antwort">
+  {% if t.begonnen %}
+    <p>Der Termin hat begonnen – Antworten lassen sich nicht mehr ändern.
+      {% if meine %}Du hast <b>{{ 'zugesagt' if meine.status == 'ja' else 'abgesagt' }}</b>.{% endif %}</p>
+  {% else %}
+    <form method="post" action="{{ url_for('termin_antwort', tid=t.id) }}" class="antwort-knoepfe">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="zurueck" value="termin">
+      <span class="frage">Kommst du?</span>
+      <button name="status" value="ja" class="zusage {{ 'gewaehlt' if meine and meine.status == 'ja' }}">✔ Ich komme</button>
+      <button name="status" value="nein" class="absage {{ 'gewaehlt' if meine and meine.status == 'nein' }}">✘ Ich komme nicht</button>
+      <input name="bemerkung" value="{{ meine.bemerkung if meine else '' }}" maxlength="200"
+             placeholder="Bemerkung (optional), z. B. „komme 20 Min. später“">
+      {% if meine %}<button name="status" value="" class="link">Antwort zurücknehmen</button>{% endif %}
+    </form>
+  {% endif %}
+</section>
+
+<h2>Wer ist dabei? <small>✔ {{ zahlen.ja }} zugesagt · ✘ {{ zahlen.nein }} abgesagt · ? {{ zahlen.offen }} offen</small></h2>
+<div class="register-gitter">
+  {% for r in register %}
+  <section class="karte register-karte{{ ' leer-warnung' if not r.ja and r.name != 'Ohne Register' }}">
+    <h3>{{ r.name }} <small>{{ r.ja|length }} / {{ r.ja|length + r.nein|length + r.offen|length }}</small></h3>
+    {% if not r.ja and r.name not in ('Ohne Register',) %}<p class="warnung klein">Noch niemand zugesagt</p>{% endif %}
+    <ul class="leute">
+      {% for p in r.ja %}<li class="ja{{ ' ich' if p.ich }}">✔ {{ p.name }}{% if p.weitere %} <small>(auch {{ p.weitere|join(', ') }})</small>{% endif %}{% if p.bemerkung %}<br><small>„{{ p.bemerkung }}“</small>{% endif %}</li>{% endfor %}
+      {% for p in r.nein %}<li class="nein{{ ' ich' if p.ich }}">✘ {{ p.name }}{% if p.bemerkung %}<br><small>„{{ p.bemerkung }}“</small>{% endif %}</li>{% endfor %}
+      {% for p in r.offen %}<li class="offen{{ ' ich' if p.ich }}">? {{ p.name }}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+
+{% if current_user.darf_termine %}
+<details class="karte termin-bearbeiten">
+  <summary><b>Termin bearbeiten</b></summary>
+  <form method="post">
+    {% include "_termin_formular.html" %}
+    <p><button class="primaer">Speichern</button></p>
+  </form>
+  <form method="post" data-frage="Termin „{{ t.titel }}“ am {{ t.datum_text }} löschen? Alle Zu- und Absagen gehen verloren."
+        data-frage-titel="Termin löschen?" data-frage-ja="Löschen">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="loeschen">
+    <button class="link gefahr">Termin löschen</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

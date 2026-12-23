@@ -27,9 +27,15 @@
     {% else %}
       <a href="{{ url_for('meine_noten') }}" class="{{ 'aktiv' if request.endpoint == 'meine_noten' }}">{{ 'Mappen' if current_user.ist_kapellmeister else 'Meine Noten' }}</a>
     {% endif %}
-      <a href="{{ url_for('auftritt') }}" class="{{ 'aktiv' if request.endpoint == 'auftritt' }}">Auftritt{% if auftritt %} <span class="live" title="Auftritt läuft: {{ auftritt.titel }}">●</span>{% endif %}</a>
+    {% if funktion('termine') %}
+      <a href="{{ url_for('termine') }}" class="{{ 'aktiv' if request.endpoint in ('termine','termin') }}">Termine{% if termine_offen %} <span class="zahl" title="{{ termine_offen }} Termin(e) noch nicht beantwortet">{{ termine_offen }}</span>{% endif %}</a>
+    {% endif %}
+    {% if funktion('live') %}
+      <a href="{{ url_for('auftritt') }}" class="{{ 'aktiv' if request.endpoint == 'auftritt' }}" title="Probe & Auftritt: der Kapellmeister schaltet die Stücke">Live{% if auftritt %} <span class="live" title="Läuft gerade: {{ auftritt.titel }}">●</span>{% endif %}</a>
+    {% endif %}
     {% if current_user.ist_admin %}
       <a href="{{ url_for('benutzer') }}" class="{{ 'aktiv' if request.endpoint == 'benutzer' }}">Benutzer</a>
+      <a href="{{ url_for('funktionen') }}" class="{{ 'aktiv' if request.endpoint == 'funktionen' }}">Funktionen</a>
       <a href="{{ url_for('instrumente') }}" class="{{ 'aktiv' if request.endpoint == 'instrumente' }}">Instrumente</a>
       <a href="{{ url_for('server_zustand') }}" class="{{ 'aktiv' if request.endpoint == 'server_zustand' }}">Server{% if server in ('gelb', 'rot') %} <span class="ampel-nav {{ server }}" title="{{ 'Sofort ansehen' if server == 'rot' else 'Bald ansehen' }}">●</span>{% endif %}</a>
     {% endif %}
@@ -78,6 +84,43 @@
       fenster.addEventListener("click", e => { if (e.target === fenster) fenster.close(); });   // Tippen daneben
     })();
   </script>
+  <dialog class="frage-fenster" data-frage-fenster aria-labelledby="frage-titel">
+    <h2 id="frage-titel" data-frage-titel>Sicher?</h2>
+    <p data-frage-text></p>
+    <div class="frage-knoepfe">
+      <button type="button" data-frage-nein>Abbrechen</button>
+      <button type="button" class="primaer" data-frage-ja>OK</button>
+    </div>
+  </dialog>
+  <script>
+    // Formulare mit data-frage="…" fragen vorher nach – im Stil der Webapp, mittig am Bildschirm.
+    // Optional: data-frage-titel, data-frage-ja (Beschriftung des Knopfs).
+    (function () {
+      const fenster = document.querySelector("[data-frage-fenster]");
+      let offen = null;
+      document.addEventListener("submit", e => {
+        const f = e.target;
+        if (!f.matches || !f.matches("form[data-frage]") || f.hasAttribute("onsubmit") || f.dataset.bestaetigt) return;
+        e.preventDefault();
+        offen = { form: f, knopf: e.submitter };
+        fenster.querySelector("[data-frage-titel]").textContent = f.dataset.frageTitel || "Sicher?";
+        fenster.querySelector("[data-frage-text]").textContent = f.dataset.frage;
+        fenster.querySelector("[data-frage-ja]").textContent = f.dataset.frageJa || "OK";
+        if (fenster.showModal) { fenster.showModal(); fenster.querySelector("[data-frage-nein]").focus(); }
+        else if (confirm(f.dataset.frage)) ja();
+      }, true);
+      function ja() {
+        const { form, knopf } = offen;
+        form.dataset.bestaetigt = "1";
+        if (fenster.open) fenster.close();
+        if (form.requestSubmit) form.requestSubmit(knopf || undefined); else form.submit();
+        delete form.dataset.bestaetigt;
+      }
+      fenster.querySelector("[data-frage-ja]").addEventListener("click", ja);
+      fenster.querySelector("[data-frage-nein]").addEventListener("click", () => fenster.close());
+      fenster.addEventListener("click", e => { if (e.target === fenster) fenster.close(); });
+    })();
+  </script>
   {% endif %}
 </header>
 <div class="band"></div>
@@ -91,14 +134,14 @@
   {% endfor %}
   {% block inhalt %}{% endblock %}
 </main>
-{% if current_user.is_authenticated and current_user.rolle == 'musikant' and not current_user.passwort_aendern and request.endpoint != 'meine_noten' %}
+{% if current_user.is_authenticated and current_user.spielt and not current_user.passwort_aendern and request.endpoint != 'meine_noten' %}
 <script type="module">
   // Eigene Stimmen offline auf dem Gerät halten und bei jeder Verbindung abgleichen
   import { einrichten } from "{{ url_for('static', filename='offline.js') }}";
   einrichten(document.querySelector("[data-offline-status]"));
 </script>
 {% endif %}
-{% if current_user.is_authenticated and current_user.rolle == 'musikant' and request.endpoint != 'auftritt' %}
+{% if current_user.is_authenticated and current_user.spielt and request.endpoint != 'auftritt' and funktion('live') %}
 <script>
   // Startet der Kapellmeister ein Stück, springen Musikanten auf jeder Seite automatisch zum Auftritt.
   (function () {

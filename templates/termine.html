@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block titel %}Termine{% endblock %}
+{% block inhalt %}
+<h1>Termine</h1>
+
+{% if current_user.darf_termine %}
+<details class="karte neuer-termin" {{ 'open' if not kommende }}>
+  <summary><b>＋ Neuer Termin</b></summary>
+  <form method="post">
+    {% with t = None %}{% include "_termin_formular.html" %}{% endwith %}
+    <p><button class="primaer">Termin anlegen</button></p>
+  </form>
+</details>
+{% endif %}
+
+{% macro termin_karte(t) %}
+<article class="karte termin-karte {{ t.art }}{{ ' vorbei' if t.vorbei }}" id="t{{ t.id }}">
+  <a class="termin-datum" href="{{ url_for('termin', tid=t.id) }}">
+    <span class="tag">{{ t.datum_text.split(', ')[0] }}</span>
+    <b>{{ t.datum_text.split(', ')[1][:6] }}</b>
+    <span>{{ t.zeit_text }}</span>
+  </a>
+  <div class="termin-inhalt">
+    <a href="{{ url_for('termin', tid=t.id) }}" class="termin-titel"><b>{{ t.titel }}</b></a>
+    <span class="etikett art-{{ t.art }}">{{ t.art_text }}</span>
+    {% if t.ort %}<small>📍 {{ t.ort }}</small>{% endif %}
+    <div class="termin-zahlen">
+      <span class="ja">✔ {{ t.zahlen.ja }}</span> <span class="nein">✘ {{ t.zahlen.nein }}</span>
+      <span class="offen">? {{ t.zahlen.offen }}</span>
+      <a href="{{ url_for('termin', tid=t.id) }}">Wer kommt? ›</a>
+    </div>
+  </div>
+  <div class="termin-antwort">
+    {% if t.begonnen %}
+      {% if t.meine %}<span class="etikett {{ 'gruen' if t.meine.status == 'ja' else 'rot' }}">{{ 'Zugesagt' if t.meine.status == 'ja' else 'Abgesagt' }}</span>{% endif %}
+    {% else %}
+      <form method="post" action="{{ url_for('termin_antwort', tid=t.id) }}" class="antwort-knoepfe">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        {% if t.meine %}<input type="hidden" name="bemerkung" value="{{ t.meine.bemerkung }}">{% endif %}
+        <button name="status" value="ja" class="zusage {{ 'gewaehlt' if t.meine and t.meine.status == 'ja' }}"
+                aria-pressed="{{ 'true' if t.meine and t.meine.status == 'ja' else 'false' }}">✔ Ich komme</button>
+        <button name="status" value="nein" class="absage {{ 'gewaehlt' if t.meine and t.meine.status == 'nein' }}"
+                aria-pressed="{{ 'true' if t.meine and t.meine.status == 'nein' else 'false' }}">✘ Ich komme nicht</button>
+      </form>
+    {% endif %}
+  </div>
+</article>
+{% endmacro %}
+
+{% if kommende %}
+  {% for t in kommende %}{{ termin_karte(t) }}{% endfor %}
+{% else %}
+  <div class="karte leer">Keine kommenden Termine.</div>
+{% endif %}
+
+{% if vergangene %}
+<details class="vergangene">
+  <summary>Vergangene Termine ({{ vergangene|length }})</summary>
+  {% for t in vergangene %}{{ termin_karte(t) }}{% endfor %}
+</details>
+{% endif %}
+{% endblock %}

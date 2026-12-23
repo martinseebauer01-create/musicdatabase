@@ -74,6 +74,10 @@ function standZeigen() {
 
 function uebernehmen(neu) {
   daten = neu;
+  // Notizen vom Admin ausgeschaltet: Stift-Knopf verstecken (ältere Daten ohne Angabe = an)
+  const notizenAn = !(daten.funktionen && daten.funktionen.notizen === false);
+  $("[data-stift]").hidden = !notizenAn;
+  if (!notizenAn && el.classList.contains("zeichnen")) stiftAus();
   if (!el.hidden && mappe) {
     mappe = daten.mappen.find(m => m.id === mappe.id) || null;
     if (!mappe) { schliessen(); return; }

@@ -8,9 +8,10 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 
 | Rolle | Darf |
 |---|---|
-| **Administrator** | Benutzer anlegen, Rollen vergeben, Passwörter zurücksetzen, **Instrumente** verwalten (hinzufügen, löschen, Reihenfolge), den **Papierkorb** endgültig leeren, den **Server-Zustand** ansehen – plus alles, was der Archivar darf |
+| **Administrator** | Benutzer anlegen, Rollen vergeben, Passwörter zurücksetzen, **Instrumente** verwalten (hinzufügen, löschen, Reihenfolge), den **Papierkorb** endgültig leeren, den **Server-Zustand** ansehen, **Funktionen** ein- und ausschalten, Termine anlegen – plus alles, was der Archivar darf |
 | **Archivar** | PDFs einlesen, erkannte Daten prüfen und bearbeiten, Noten herunterladen/exportieren, Mappen zusammenstellen und für Musikanten freigeben, Musikanten ihre Stimmen zuordnen, Gelöschtes aus dem Papierkorb zurückholen |
-| **Kapellmeister** | sieht alle Mappen mit allen Stimmen, vor allem die **Partitur** (Direktion); steuert den **Auftritt**; kann sonst nichts ändern |
+| **Kapellmeister** | sieht alle Mappen mit allen Stimmen, vor allem die **Partitur** (Direktion); steuert **Live** (Probe & Auftritt); legt **Termine** an; kann sonst nichts ändern |
+| **Obmann/Organisation** | wie ein Musikant (eigene Instrumente, Noten, Notizen) und legt zusätzlich **Termine** an, ändert und löscht sie |
 | **Musikant** | hat ein oder mehrere Instrumente (z. B. Posaune); sieht in freigegebenen Mappen nur Stimmen dieser Instrumente, blättert darin wie in einer echten Mappe, wählt je Stück seine Stimme (auch registerübergreifend), schreibt eigene Notizen hinein, vertritt fehlende Kollegen aus seinem Register; hat seine Stimmen **offline** am Gerät |
 
 **Passwörter:** Wer vom Administrator angelegt wird (oder ein neues Passwort von ihm bekommt), muss beim ersten
@@ -36,17 +37,28 @@ Anmelden ein eigenes Passwort vergeben, bevor er etwas anderes öffnen kann. In 
 **Doppelte Stimmen:** Wird eine Stimme eingelesen, die es im Stück schon gibt, zeigt „Prüfen“ den Hinweis
 „bereits vorhanden“, beide Fassungen nebeneinander und die Wahl *alte behalten / neue behalten / beide behalten*.
 
-**Auftritt:** Der Kapellmeister (oder Archivar) wählt im Reiter „Auftritt“ eine Mappe und tippt bei einem Stück auf
-**▶ spielen** bzw. „nächstes ▶“. Alle angemeldeten Musikanten springen innerhalb weniger Sekunden auf ihre Stimme
-dieses Stücks – egal auf welcher Seite sie gerade sind. „Auftritt beenden“ beendet das.
+**Termine:** Kapellmeister, Obmann/Organisation und Administrator legen im Reiter „Termine“ Proben, Auftritte und
+Sonstiges an (Datum, Uhrzeit, Ort, Beschreibung). Jeder Musikant tippt bei einem Termin auf **✔ Ich komme** oder
+**✘ Ich komme nicht** und kann eine Bemerkung dazuschreiben („komme 20 Min. später“). Die Zahl am Reiter zeigt, wie viele
+kommende Termine man noch nicht beantwortet hat. Ein Tipp auf einen Termin zeigt **„Wer ist dabei?“ nach Registern**
+(Dirigent, dann die Instrumente in Partiturordnung): Zusagen, Absagen mit Bemerkung und wer noch nicht geantwortet hat;
+Register ohne Zusage sind markiert. Ab Beginn des Termins lassen sich Antworten nicht mehr ändern.
 
-**Wer ist da? (Auftritt)** Neben den Noten sieht der Kapellmeister, welche Musikanten der Mappe da sind (wer das
+**Funktionen (Admin):** Unter „Funktionen“ schaltet der Administrator Termine, Live, handschriftliche Notizen und die
+Notenerkennung für alle ein oder aus. Ausgeschaltetes verschwindet aus allen Menüs und ist auch über die Adresse nicht
+erreichbar; die Daten bleiben erhalten.
+
+**Live (Probe & Auftritt):** Der Kapellmeister (oder Archivar) wählt im Reiter „Live“ eine Mappe und tippt bei einem Stück auf
+**▶ spielen** bzw. „nächstes ▶“. Alle angemeldeten Musikanten springen innerhalb weniger Sekunden auf ihre Stimme
+dieses Stücks – egal auf welcher Seite sie gerade sind. „Beenden“ beendet das.
+
+**Wer ist da? (Live)** Neben den Noten sieht der Kapellmeister, welche Musikanten der Mappe da sind (wer das
 Notenarchiv in der letzten Minute offen hatte), wer fehlt und wer für wen spielt. Bleibt dadurch eine Stimme unbesetzt,
 erscheint ein Hinweis, z. B. „2. Posaune ist unbesetzt (Gabriel fehlt) – Martin und Maximilian spielen doppelt“.
-Martin und Maximilian bekommen dann im Auftritt den Vorschlag „Gabriel ist nicht da … Spiel doch Gabriels Stimme!“ –
+Martin und Maximilian bekommen dann in Live den Vorschlag „Gabriel ist nicht da … Spiel doch Gabriels Stimme!“ –
 ein Tipp auf *Übernehmen* genügt; sobald einer übernimmt, verschwindet der Vorschlag beim anderen. Über das Auswahlmenü
-in der Leiste kann jeder Musikant auch selbst „für Gabriel“ spielen. Vertretungen gelten nur bis „Auftritt beenden“.
-Die eigenen handschriftlichen Notizen erscheinen auch im Auftritt (in der Vertretung die des Kollegen blass dazu).
+in der Leiste kann jeder Musikant auch selbst „für Gabriel“ spielen. Vertretungen gelten nur bis „Beenden“.
+Die eigenen handschriftlichen Notizen erscheinen auch in Live (in der Vertretung die des Kollegen blass dazu).
 Die Noten werden mit [PDF.js](https://mozilla.github.io/pdf.js/) direkt gezeichnet (funktioniert auch auf Tablets,
 die eingebettete PDFs nicht anzeigen; wird beim Öffnen von jsDelivr geladen). **⛶ Vollbild** zeigt nur die Noten in voller
 Bildschirmbreite (höhere Seiten scrollen nach unten); bei mehrseitigen Stücken nach links/rechts wischen.

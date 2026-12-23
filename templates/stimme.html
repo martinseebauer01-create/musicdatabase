@@ -21,14 +21,16 @@
     <p class="hinweis">Datei: {{ s.originalname }}{% if not s.geprueft %} · <b>noch nicht geprüft</b>{% endif %}</p>
     <section class="musicxml-box">
       <h3>MusicXML <small>(für MuseScore, Sibelius, Finale, Dorico …)</small></h3>
+      {% if funktion('omr') %}
       <p>
         {% if s.omr_status == 'fertig' or s.omr_status == 'manuell' %}<span class="etikett gruen">{{ omr_text[s.omr_status] }}</span>
         {% elif s.omr_status == 'fehler' %}<span class="etikett rot">{{ omr_text.fehler }}</span>
         {% else %}<span class="etikett gelb">{{ omr_text[s.omr_status] }}</span>{% endif %}
         {% if s.omr_meldung %}<small>{{ s.omr_meldung }}</small>{% endif %}
       </p>
+      {% endif %}
       {% if s.musicxml %}<p><a class="knopf" href="{{ url_for('stimme_musicxml', sid=s.id) }}">MusicXML herunterladen</a></p>{% endif %}
-      {% if not omr_programm %}<p class="hinweis">Die Notenerkennung (Audiveris) ist auf diesem Server nicht installiert.</p>{% endif %}
+      {% if funktion('omr') and not omr_programm %}<p class="hinweis">Die Notenerkennung (Audiveris) ist auf diesem Server nicht installiert.</p>{% endif %}
       <p class="hinweis">Automatisch erkannte Noten enthalten oft Fehler. Korrigierte Fassung aus MuseScore
         (<i>Datei → Exportieren → MusicXML</i>) hier hochladen – sie ersetzt die erkannte.</p>
     </section>
@@ -44,7 +46,7 @@
     <label>Korrigierte MusicXML hochladen <input type="file" name="datei" accept=".mxl,.musicxml,.xml" required></label>
     <button>Hochladen</button>
   </form>
-  {% if omr_programm and s.omr_status not in ('wartet', 'laeuft') %}
+  {% if funktion('omr') and omr_programm and s.omr_status not in ('wartet', 'laeuft') %}
   <form method="post" action="{{ url_for('stimme_musicxml', sid=s.id) }}" class="inline"
         onsubmit="return {{ 'confirm(\'Die hochgeladene Fassung wird durch eine neue Erkennung ersetzt. Fortfahren?\')' if s.omr_status == 'manuell' else 'true' }}">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="neu">
