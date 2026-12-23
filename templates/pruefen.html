@@ -37,7 +37,6 @@
   Gleicher Titel = gleiches Stück: alle Stimmen eines Stücks werden darunter zusammengefasst.
   Stimmen aus einer Sammel-PDF sind mit einer grünen Linie gruppiert; Titel, Komponist und Arrangeur änderst du dort für alle gemeinsam.</p>
 <datalist id="stimmen-liste">{% for s in bekannte %}<option value="{{ s }}">{% endfor %}</datalist>
-<div class="pruef-ansicht">
 <form method="post">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <div class="tabelle-rahmen">
@@ -49,8 +48,8 @@
     <tbody>
     {% for e in eintraege %}
       {% set vorher = loop.previtem if not loop.first else none %}
-      <tr {% if e.quelldatei %}data-gruppe="{{ e.quelldatei }}"{% endif %} data-pdf="{{ url_for('stimme_pdf', sid=e.id) }}"
-          class="pruef-zeile {{ 'gruppe-start' if e.quelldatei and (not vorher or vorher.quelldatei != e.quelldatei) }}">
+      <tr {% if e.quelldatei %}data-gruppe="{{ e.quelldatei }}"{% endif %}
+          class="{{ 'gruppe-start' if e.quelldatei and (not vorher or vorher.quelldatei != e.quelldatei) }}">
         <td><input type="hidden" name="ids" value="{{ e.id }}"><input type="checkbox" class="ok" name="ok_{{ e.id }}" value="1" checked></td>
         <td class="datei">
           <a href="{{ url_for('stimme_pdf', sid=e.id) }}" target="_blank">{{ e.originalname }}</a>
@@ -105,28 +104,7 @@
     <button name="aktion" value="markierte_loeschen" class="gefahr" formnovalidate data-markierte-loeschen>Markierte löschen</button>
   </div>
 </form>
-<aside class="pruef-vorschau">
-  <p class="hinweis">Zeile anklicken, um ihre Noten hier zu sehen.</p>
-  <iframe class="vorschau" id="pruef-vorschau" title="Stimme ansehen"></iframe>
-</aside>
-</div>
 <script>
-  // Vorschau neben der Tabelle (breite Bildschirme): angeklickte Zeile zeigen
-  (() => {
-    const rahmen = document.getElementById('pruef-vorschau');
-    const zeilen = [...document.querySelectorAll('tr.pruef-zeile')];
-    const zeigen = tr => {
-      if (!tr || !rahmen.offsetParent) return;   // schmaler Bildschirm: keine Vorschau
-      if (rahmen.dataset.aktiv !== tr.dataset.pdf) { rahmen.src = tr.dataset.pdf + '#view=FitH'; rahmen.dataset.aktiv = tr.dataset.pdf; }
-      zeilen.forEach(z => z.classList.toggle('aktiv', z === tr));
-    };
-    zeilen.forEach(tr => {
-      tr.addEventListener('focusin', () => zeigen(tr));
-      tr.addEventListener('click', e => { if (!e.target.closest('a, button')) zeigen(tr); });
-    });
-    zeigen(zeilen[0]);
-    matchMedia('(min-width: 1200px)').addEventListener('change', () => zeigen(zeilen.find(z => z.classList.contains('aktiv')) || zeilen[0]));
-  })();
   // Markierte löschen: nachfragen, mit Anzahl
   document.querySelector('[data-markierte-loeschen]').addEventListener('click', e => {
     const n = document.querySelectorAll('.ok:checked').length;
