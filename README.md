@@ -45,6 +45,10 @@ Anmelden ein eigenes Passwort vergeben, bevor er etwas anderes öffnen kann. In 
    **Ganze Stimmensätze** (eine PDF mit allen Stimmen eines Stücks) werden automatisch an den
    Stimmenanfängen aufgetrennt; alle Stimmen bekommen Titel, Komponist und Arrangeur des Stücks.
    Über **Aufteilen** lassen sich die Seitenbereiche korrigieren oder gescannte Sammel-PDFs von Hand aufteilen.
+   Wird die Erkennung verbessert, gehen nach dem Update alle gespeicherten Stücke einmal im Hintergrund durch:
+   Stimmennamen werden vereinheitlicht (z.B. „Junior-Bariton in C“), Stimmen aus Sammel-PDFs, in denen mehrere
+   Stimmen stecken, werden aufgetrennt (neue Stimmen erscheinen unter Prüfen). Von Hand Korrigiertes bleibt.
+   Von Hand: **Neu erkennen** auf der Stück-Seite, **Alle neu erkennen** im Archiv.
 3. **Musikanten** – jedem Musikanten seine Instrumente geben (z. B. „Posaune“).
    In der **Mappe** bekommt jeder bei der Freigabe eine Standard-Stimme (z. B. „1. Posaune“), unter **Besetzung**
    lassen sich Abweichungen je Stück eintragen (z. B. bei „Ein Leben lang“ „2. Tenorhorn“). Der Musikant sieht diese
