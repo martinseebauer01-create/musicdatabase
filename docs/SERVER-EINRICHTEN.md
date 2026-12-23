@@ -192,6 +192,21 @@ sudo tailscale funnel --bg 5000
 > 🔐 Mit Funnel ist das Notenarchiv **im Internet erreichbar**. Deshalb: **starke Passwörter**, vor allem für Admin
 > und Archivare; Benutzer, die nicht mehr dabei sind, löschen. Sicherheitsupdates laufen automatisch.
 
+### 8e. Reiter „Notenarchiv“ auf der Vereinswebsite (Jimdo Creator)
+
+1. Bei Jimdo anmelden → Website auswählen → **Bearbeiten**.
+2. Mit der Maus über die Navigation → **Navigation bearbeiten** → **Neue Seite** anlegen, Name z.B. **Notenarchiv**.
+3. Neben der neuen Seite auf das **Kettenglied-Symbol (Externer Link)** klicken.
+4. Die Funnel-Adresse aus 8d einfügen (z.B. `https://notenarchiv.tail1234.ts.net`) → **Enter** → speichern.
+
+Externe Links in der Navigation gibt es in den Creator-Premium-Paketen (wer eine eigene Domain hat, hat eines).
+
+**Warum keine Subadresse wie `noten.tmk-weissenbach-enns.at`?** Die Domain ist bei Jimdo registriert
+(Registrar InterNetX, Nameserver ns13/ns14.jimdo.com). Jimdo bietet für solche Domains laut Hilfe-Center *keine
+individuellen DNS-Einstellungen* an – eine Subdomain kann also nicht auf den eigenen Server zeigen. Möglich wäre das nur,
+wenn die Domain zu einem Anbieter mit DNS-Verwaltung umzieht (Website dann per CNAME weiter bei Jimdo) oder mit einer
+zweiten, eigenen Domain nur für das Notenarchiv.
+
 **Alternative mit eigener Adresse** (z.B. `noten.musikkapelle.at`): *Cloudflare Tunnel*. Dafür muss die Domain
 bei Cloudflare verwaltet werden – sag Bescheid, dann ergänze ich die Anleitung dafür.
 
