@@ -5,13 +5,31 @@
 <p class="hinweis">Gib jedem Musikanten ein oder mehrere Instrumente (z.B. <b>Posaune</b>).
   In freigegebenen Mappen sieht er dann alle Stimmen dieser Instrumente (1., 2., 3. Posaune, in C oder B …),
   wählt seine aus, und die Wahl bleibt für das Stück gespeichert. Andere Instrumente sieht er nicht.
-  {% if current_user.ist_admin %}Neue Musikanten legst du unter <a href="{{ url_for('benutzer') }}">Benutzer</a> an.{% endif %}</p>
+  {% if current_user.ist_admin %}Musikanten mit eigener Anmeldung legst du unter <a href="{{ url_for('benutzer') }}">Benutzer</a> an.{% endif %}</p>
+
+<details class="karte neuer-musikant" {{ 'open' if not liste }}>
+  <summary><b>＋ Musikant ohne Anmeldung</b> <small>für alle, die die App nicht nutzen und ihre Noten gedruckt bekommen</small></summary>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="neu">
+    <p><label>Name <input name="name" required maxlength="80" placeholder="z. B. Josef Huber"></label></p>
+    <div class="raster">
+      {% for f in familien %}
+        <label class="haken {{ 'selten' if f not in vorhanden }}"><input type="checkbox" name="instrumente" value="{{ f }}"> {{ f }}</label>
+      {% endfor %}
+    </div>
+    <p><button class="primaer">Anlegen</button></p>
+    <p class="hinweis">Er kann sich nicht anmelden, lässt sich aber in Mappen aufnehmen und zählt beim Drucken und in der
+      Besetzung mit. {% if current_user.ist_admin %}Soll er später doch die App nutzen: unter „Benutzer“ ein Startpasswort
+      vergeben und „Anmeldung“ anhaken.{% endif %}</p>
+  </form>
+</details>
 {% if not liste %}<div class="karte leer">Noch keine Musikanten angelegt.</div>{% endif %}
 {% for x in liste %}
 <form method="post" class="karte" id="m{{ x.b.id }}">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="benutzer_id" value="{{ x.b.id }}">
   <div class="zeile">
-    <h3>{{ x.b.name or x.b.benutzername }} <small>{{ x.b.benutzername }}{% if not x.b.aktiv %} · deaktiviert{% endif %}</small></h3>
+    <h3>{{ x.b.name or x.b.benutzername }} <small>{{ x.b.benutzername }}</small>
+      {% if not x.b.aktiv %}<span class="etikett ohne-anmeldung">ohne Anmeldung</span>{% endif %}</h3>
     <div class="tags">{% for t in familien if t in x.instrumente %}<span class="etikett">{{ t }}</span>{% else %}<span class="warnung-inline">kein Instrument</span>{% endfor %}</div>
   </div>
   <details {{ 'open' if not x.instrumente }}>
@@ -23,6 +41,14 @@
     </div>
     <button class="primaer">Speichern</button>
   </details>
+  <p class="hinweis klein">{% if x.mappen %}In Mappen: {{ x.mappen|join(', ') }}{% else %}In keiner Mappe{% endif %}</p>
 </form>
+{% if not x.b.aktiv %}
+<form method="post" class="musikant-loeschen" data-frage="„{{ x.b.name or x.b.benutzername }}“ löschen? Er verschwindet aus allen Mappen."
+      data-frage-titel="Musikant löschen?" data-frage-ja="Löschen">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="loeschen">
+  <input type="hidden" name="benutzer_id" value="{{ x.b.id }}"><button class="link gefahr">{{ x.b.name or x.b.benutzername }} löschen</button>
+</form>
+{% endif %}
 {% endfor %}
 {% endblock %}

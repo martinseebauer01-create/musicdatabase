@@ -513,3 +513,8 @@ table.zustand small { color: var(--grau); }
 @media (min-width: 900px) { .nav-gruppe.verwaltung .nav-menue { left: 0; right: auto; } }
 .kopf .nav-gruppe { margin: 0; padding: 0; border: 0; background: none; display: flex; align-items: center; }
 .kopf .nav-gruppe summary { display: block; line-height: inherit; }
+
+/* Musikanten ohne Anmeldung */
+.etikett.ohne-anmeldung { background: #ece9df; color: var(--grau); font-size: .75rem; font-weight: 400; vertical-align: middle; }
+.neuer-musikant summary small { margin-left: .4rem; }
+.musikant-loeschen { margin: -.6rem 0 1rem; text-align: right; }

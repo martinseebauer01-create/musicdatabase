@@ -69,7 +69,7 @@
           <div class="freigabe-zeile">
             <label class="haken">
               <input type="checkbox" class="fg" name="benutzer" value="{{ x.b.id }}" {{ 'checked' if x.b.id in freigegeben }}>
-              <span><b>{{ x.b.name or x.b.benutzername }}</b>
+              <span><b>{{ x.b.name or x.b.benutzername }}</b>{% if not x.b.aktiv %} <span class="etikett ohne-anmeldung" title="Meldet sich nicht an – bekommt die Noten gedruckt">ohne Anmeldung</span>{% endif %}
                 <small>{{ x.instrumente|join(', ') if x.instrumente else 'kein Instrument zugeordnet!' }}</small>
                 {% if x.instrumente and x.fehlend %}<small class="warnung">fehlt in: {{ x.fehlend|join(', ') }}</small>{% endif %}
               </span>

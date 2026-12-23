@@ -1595,7 +1595,7 @@ def mappe(mid):
     freigegeben = {r["benutzer_id"]: r["stimme"] or "" for r in alle(
         "SELECT benutzer_id, stimme FROM mappe_freigaben WHERE mappe_id=?", mid)}
     musikanten = []
-    for b in alle("SELECT * FROM benutzer WHERE rolle IN ('musikant','obmann') AND aktiv=1 ORDER BY name, benutzername"):
+    for b in alle("SELECT * FROM benutzer WHERE rolle IN ('musikant','obmann') ORDER BY name, benutzername"):
         tags = benutzer_instrumente(b["id"])
         fehlend = [st["titel"] for st in stuecke
                    if not any(familie(s["stimme"]) in tags for s in stimmen.get(st["id"], []))]
@@ -1631,12 +1631,32 @@ def mappe_zip(mid):
                      download_name=dateiname_sicher(m["name"]) + ".zip")
 
 
-def mappe_musikanten(mid):
-    """Für die Mappe freigegebene, aktive Musikanten mit Instrumenten und Standard-Stimme."""
-    return alle("""SELECT b.*, f.stimme AS standard, f.eigene_stimme AS eigene
+def mappe_musikanten(mid, nur_mit_anmeldung=False):
+    """Für die Mappe freigegebene Musikanten mit Instrumenten und Standard-Stimme. Musikanten ohne Anmeldung
+    (nicht aktiv) zählen für Besetzung und Druck mit; für Live (wer ist da?) nur die, die sich anmelden können."""
+    return alle(f"""SELECT b.*, f.stimme AS standard, f.eigene_stimme AS eigene
                    FROM benutzer b JOIN mappe_freigaben f ON f.benutzer_id=b.id
-                   WHERE f.mappe_id=? AND b.rolle IN ('musikant','obmann') AND b.aktiv=1
+                   WHERE f.mappe_id=? AND b.rolle IN ('musikant','obmann') {'AND b.aktiv=1' if nur_mit_anmeldung else ''}
                    ORDER BY b.name COLLATE NOCASE, b.benutzername""", mid)
+
+
+def benutzername_aus(name):
+    """Freier Benutzername aus dem Namen, z. B. "Josef Huber" -> "josef.huber" (bei Bedarf "josef.huber2")."""
+    roh = unicodedata.normalize("NFKD", name.replace("ß", "ss")).encode("ascii", "ignore").decode().lower()
+    basis = re.sub(r"[^a-z0-9]+", ".", roh).strip(".")[:30] or "musikant"
+    kandidat, n = basis, 1
+    while eins("SELECT 1 FROM benutzer WHERE benutzername=?", kandidat):
+        n += 1
+        kandidat = f"{basis}{n}"
+    return kandidat
+
+
+def ohne_anmeldung_anlegen(name, rolle="musikant", benutzername=""):
+    """Musikant, der sich nicht anmeldet (kein Passwort, nicht aktiv) – zählt in Mappen und beim Drucken."""
+    bn = benutzername or benutzername_aus(name)
+    return db().execute("INSERT INTO benutzer(benutzername, name, passwort, rolle, aktiv, passwort_aendern) "
+                        "VALUES(?,?,?,?,0,1)",
+                        (bn, name, generate_password_hash(secrets.token_urlsafe(24)), rolle)).lastrowid
 
 
 @app.route("/mappe/<int:mid>/besetzung", methods=["GET", "POST"])
@@ -1775,6 +1795,26 @@ def mappe_druck(mid):
 @app.route("/musikanten", methods=["GET", "POST"])
 @archivar_noetig
 def musikanten():
+    if request.method == "POST" and request.form.get("aktion") == "neu":
+        name = request.form.get("name", "").strip()[:80]
+        if not name:
+            flash("Bitte einen Namen angeben.", "fehler")
+            return redirect(url_for("musikanten"))
+        uid = ohne_anmeldung_anlegen(name)
+        for t in request.form.getlist("instrumente"):
+            if t in instrument_liste():
+                db().execute("INSERT OR IGNORE INTO benutzer_instrumente(benutzer_id, instrument) VALUES(?,?)", (uid, t))
+        db().commit()
+        flash(f"Musikant „{name}“ angelegt (ohne Anmeldung). Du kannst ihn jetzt in Mappen aufnehmen.", "ok")
+        return redirect(url_for("musikanten") + f"#m{uid}")
+    if request.method == "POST" and request.form.get("aktion") == "loeschen":
+        uid = request.form.get("benutzer_id", type=int)
+        b = eins("SELECT * FROM benutzer WHERE id=? AND rolle IN ('musikant','obmann') AND aktiv=0", uid)
+        if b:       # nur Musikanten ohne Anmeldung – Benutzer mit Anmeldung löscht der Admin unter „Benutzer“
+            db().execute("DELETE FROM benutzer WHERE id=?", (uid,))
+            db().commit()
+            flash(f"Musikant „{b['name'] or b['benutzername']}“ gelöscht.", "ok")
+        return redirect(url_for("musikanten"))
     if request.method == "POST":
         uid = request.form.get("benutzer_id", type=int)
         if eins("SELECT 1 FROM benutzer WHERE id=? AND rolle IN ('musikant','obmann')", uid):
@@ -1785,8 +1825,10 @@ def musikanten():
             db().commit()
             flash("Instrumente gespeichert.", "ok")
         return redirect(url_for("musikanten") + f"#m{uid}")
-    liste = [{"b": b, "instrumente": set(benutzer_instrumente(b["id"]))}
-             for b in alle("SELECT * FROM benutzer WHERE rolle IN ('musikant','obmann') ORDER BY name, benutzername")]
+    liste = [{"b": b, "instrumente": set(benutzer_instrumente(b["id"])),
+              "mappen": [m["name"] for m in alle("""SELECT m.name FROM mappen m JOIN mappe_freigaben f ON f.mappe_id=m.id
+                                                   WHERE f.benutzer_id=? ORDER BY m.name COLLATE NOCASE""", b["id"])]}
+             for b in alle("SELECT * FROM benutzer WHERE rolle IN ('musikant','obmann') ORDER BY name COLLATE NOCASE, benutzername")]
     vorhanden = {familie(r["stimme"]) for r in alle("SELECT DISTINCT stimme FROM stimmen")}
     return render_template("musikanten.html", liste=liste, familien=instrument_liste(), vorhanden=vorhanden)
 
@@ -1847,8 +1889,18 @@ def benutzer():
         bn = request.form.get("benutzername", "").strip()
         pw = request.form.get("passwort", "")
         r = request.form.get("rolle")
-        if not bn or len(pw) < 8 or r not in ROLLEN:
-            flash("Benutzername, Rolle und Passwort (mind. 8 Zeichen) angeben.", "fehler")
+        if not pw and r in SPIELER_ROLLEN and (bn or request.form.get("name", "").strip()):
+            if bn and eins("SELECT 1 FROM benutzer WHERE benutzername=?", bn):
+                flash("Diesen Benutzernamen gibt es schon.", "fehler")
+            else:
+                name = request.form.get("name", "").strip() or bn
+                ohne_anmeldung_anlegen(name, r, bn)
+                db().commit()
+                flash(f"„{name}“ angelegt – ohne Anmeldung. Zählt in Mappen und beim Drucken mit. "
+                      "Gib ihm unter „Musikanten“ seine Instrumente.", "ok")
+        elif not bn or len(pw) < 8 or r not in ROLLEN:
+            flash("Benutzername, Rolle und Passwort (mind. 8 Zeichen) angeben. Ohne Passwort lassen sich nur "
+                  "Musikanten (ohne Anmeldung) anlegen.", "fehler")
         elif eins("SELECT 1 FROM benutzer WHERE benutzername=?", bn):
             flash("Diesen Benutzernamen gibt es schon.", "fehler")
         else:
@@ -1882,9 +1934,12 @@ def benutzer_aendern(uid):
         return redirect(url_for("benutzer"))
     if r not in ROLLEN:
         abort(400)
+    pw = request.form.get("passwort", "")
+    if aktiv and not b["aktiv"] and not pw:
+        flash(f"„{b['benutzername']}“ kann sich erst anmelden, wenn du ein Startpasswort vergibst.", "fehler")
+        return redirect(url_for("benutzer"))
     db().execute("UPDATE benutzer SET name=?, rolle=?, aktiv=? WHERE id=?",
                  (request.form.get("name", "").strip(), r, aktiv, uid))
-    pw = request.form.get("passwort", "")
     if pw:
         if len(pw) < 8:
             flash("Passwort nicht geändert: mindestens 8 Zeichen.", "fehler")
@@ -1984,7 +2039,7 @@ def register_kollegen(uid, mappe_id):
     """Andere Musikanten derselben Mappe, die ein Instrument mit uid teilen (gleiches Register)."""
     eigene = set(benutzer_instrumente(uid))
     leute = []
-    for b in mappe_musikanten(mappe_id):
+    for b in mappe_musikanten(mappe_id, nur_mit_anmeldung=True):
         gemeinsam = [t for t in benutzer_instrumente(b["id"]) if t in eigene]
         if b["id"] != uid and gemeinsam:
             leute.append({"id": b["id"], "name": b["name"] or b["benutzername"], "instrumente": gemeinsam,
@@ -2465,7 +2520,7 @@ def besetzung_lage(mappe_id, stueck_id):
         alt = LAGE_CACHE.get(schluessel)
         if alt and time.time() - alt[0] < 4:
             return alt[1]
-    leute = mappe_musikanten(mappe_id)
+    leute = mappe_musikanten(mappe_id, nur_mit_anmeldung=True)
     soll, ist, info = {}, {}, {}
     for b in leute:
         tags = benutzer_instrumente(b["id"])

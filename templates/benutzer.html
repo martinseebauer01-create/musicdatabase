@@ -6,10 +6,10 @@
   <h2>Neuen Benutzer anlegen</h2>
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <div class="zeile-form">
-    <input name="benutzername" placeholder="Benutzername" required autocomplete="off">
+    <input name="benutzername" placeholder="Benutzername" autocomplete="off">
     <input name="name" placeholder="Name">
     <select name="rolle">{% for k, v in ROLLEN.items() %}<option value="{{ k }}" {{ 'selected' if k == 'musikant' }}>{{ v }}</option>{% endfor %}</select>
-    <input type="password" name="passwort" placeholder="Startpasswort (mind. 8)" required minlength="8" autocomplete="new-password">
+    <input type="password" name="passwort" placeholder="Startpasswort (leer = ohne Anmeldung)" minlength="8" autocomplete="new-password">
     <button class="primaer">Anlegen</button>
   </div>
   <p class="hinweis"><b>Administrator:</b> Benutzer & Rechte plus alles vom Archivar ·
@@ -17,12 +17,14 @@
     <b>Kapellmeister:</b> alle Stimmen und Partituren, steuert „Live“, legt Termine an ·
     <b>Obmann/Organisation:</b> wie Musikant, legt zusätzlich Termine an ·
     <b>Musikant:</b> sieht nur seine Stimme in freigegebenen Mappen.<br>
+    <b>Ohne Anmeldung:</b> Musikanten ohne Passwort anlegen (Name genügt) – sie melden sich nie an, zählen aber in Mappen,
+    in der Besetzung und beim Drucken mit. Wer später doch die App nutzen soll: Häkchen „Anmeldung“ setzen und ein Startpasswort vergeben.<br>
     Das Startpasswort (und jedes hier neu gesetzte Passwort) muss der Benutzer beim ersten Anmelden durch ein eigenes ersetzen.</p>
 </form>
 
 <div class="tabelle-rahmen">
 <table class="benutzer-tabelle">
-  <thead><tr><th>Benutzername</th><th>Name</th><th>Rolle</th><th>Aktiv</th><th>Neues Passwort</th><th>Aktionen</th></tr></thead>
+  <thead><tr><th>Benutzername</th><th>Name</th><th>Rolle</th><th title="Darf sich anmelden. Ohne Häkchen: zählt trotzdem in Mappen und beim Drucken">Anmeldung</th><th>Neues Passwort</th><th>Aktionen</th></tr></thead>
   <tbody>
   {% for b in liste %}
     <tr>

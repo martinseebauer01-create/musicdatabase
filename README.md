@@ -14,6 +14,12 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 | **Obmann/Organisation** | wie ein Musikant (eigene Instrumente, Noten, Notizen) und legt zusätzlich **Termine** an, ändert und löscht sie |
 | **Musikant** | hat ein oder mehrere Instrumente (z. B. Posaune); sieht in freigegebenen Mappen nur Stimmen dieser Instrumente, blättert darin wie in einer echten Mappe, wählt je Stück seine Stimme (auch registerübergreifend), schreibt eigene Notizen hinein, vertritt fehlende Kollegen aus seinem Register; hat seine Stimmen **offline** am Gerät |
 
+**Musikanten ohne Anmeldung:** Wer die App nicht nutzt, aber seine Noten gedruckt bekommt, wird unter
+„Verwaltung → Musikanten“ mit *＋ Musikant ohne Anmeldung* angelegt (Name und Instrumente genügen; der Admin kann
+unter „Benutzer“ auch einfach das Passwort leer lassen). Er kann sich nicht anmelden, lässt sich aber in Mappen
+aufnehmen, bekommt eine Stimme und zählt in der Besetzung und beim **Drucken** mit. In „Live“ und bei „Termine“
+erscheint er nicht. Soll er später doch die App nutzen: unter „Benutzer“ ein Startpasswort vergeben und „Anmeldung“ anhaken.
+
 **Passwörter:** Wer vom Administrator angelegt wird (oder ein neues Passwort von ihm bekommt), muss beim ersten
 Anmelden ein eigenes Passwort vergeben, bevor er etwas anderes öffnen kann. In der Benutzerliste steht bis dahin „Startpasswort“.
 
