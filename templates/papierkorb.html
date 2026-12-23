@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block titel %}Papierkorb{% endblock %}
+{% block inhalt %}
+<p class="pfad"><a href="{{ url_for('archiv') }}">← Archiv</a></p>
+<div class="zeile">
+  <h1>Papierkorb <small>{{ eintraege|length }} Eintrag/Einträge</small></h1>
+  {% if current_user.ist_admin and eintraege %}
+  <form method="post" onsubmit="return confirm('Alle {{ eintraege|length }} Einträge im Papierkorb endgültig löschen? Das lässt sich nicht rückgängig machen.')">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="leeren">
+    <button class="gefahr">Papierkorb leeren</button>
+  </form>
+  {% endif %}
+</div>
+<p class="hinweis">Gelöschte Stücke und Stimmen landen hier und können mit einem Klick zurückgeholt werden –
+  auch wieder in die Mappen, in denen sie waren. Endgültig löschen kann nur der Administrator.</p>
+{% if not eintraege %}
+  <div class="karte leer">Der Papierkorb ist leer.</div>
+{% endif %}
+{% for e in eintraege %}
+<section class="karte papierkorb-eintrag">
+  <div class="zeile">
+    <div>
+      <h3>{{ e.st.titel }}
+        {% if e.herkunft %}<span class="etikett">einzelne Stimme</span>{% else %}<span class="etikett">ganzes Stück</span>{% endif %}</h3>
+      <small>gelöscht {{ e.st.geloescht }}{% if e.st.geloescht_von %} von {{ e.st.geloescht_von }}{% endif %}
+        {% if e.mappen %} · war in: {{ e.mappen|join(', ') }}{% endif %}</small>
+    </div>
+    <div class="knoepfe">
+      <form method="post" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="wiederherstellen">
+        <input type="hidden" name="stueck_id" value="{{ e.st.id }}"><button class="primaer">↶ Wiederherstellen</button>
+      </form>
+      {% if current_user.ist_admin %}
+      <form method="post" class="inline" onsubmit="return confirm('„{{ e.st.titel }}“ endgültig löschen? Das lässt sich nicht rückgängig machen.')">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="endgueltig">
+        <input type="hidden" name="stueck_id" value="{{ e.st.id }}"><button class="link gefahr">Endgültig löschen</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  <p class="stimmen-liste">
+    {% for s in e.stimmen %}<a class="etikett" href="{{ url_for('stimme_pdf', sid=s.id) }}" target="_blank">{{ s.stimme or s.originalname }}</a> {% endfor %}
+  </p>
+</section>
+{% endfor %}
+{% endblock %}

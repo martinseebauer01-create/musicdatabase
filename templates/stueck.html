@@ -2,6 +2,15 @@
 {% block titel %}{{ st.titel }}{% endblock %}
 {% block inhalt %}
 <p class="pfad"><a href="{{ url_for('archiv') }}">← Archiv</a></p>
+{% if st.geloescht %}
+<div class="meldung fehler zeile">
+  <span>Dieser Eintrag liegt im <a href="{{ url_for('papierkorb') }}">Papierkorb</a> (gelöscht {{ st.geloescht }}).</span>
+  <form method="post" action="{{ url_for('papierkorb') }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="wiederherstellen">
+    <input type="hidden" name="stueck_id" value="{{ st.id }}"><button class="primaer">↶ Wiederherstellen</button>
+  </form>
+</div>
+{% endif %}
 <div class="zweispaltig gleich">
   <form method="post" class="karte">
     <h1>{{ st.titel }}</h1>
@@ -59,7 +68,7 @@
             {% if 'auffällig' in (s.omr_meldung or '') %}<a class="etikett gelb" href="{{ url_for('stimme_bearbeiten', sid=s.id) }}" title="{{ s.omr_meldung }}">prüfen</a>{% endif %}
           {% elif s.omr_status == 'fehler' %}<span class="etikett rot" title="{{ s.omr_meldung }}">MusicXML fehlgeschlagen</span>
           {% else %}<span class="etikett" title="Die Notenerkennung erstellt die MusicXML-Datei im Hintergrund">MusicXML folgt</span>{% endif %}
-          <form method="post" action="{{ url_for('stimme_loeschen', sid=s.id) }}" class="inline" onsubmit="return confirm('Stimme löschen?')">
+          <form method="post" action="{{ url_for('stimme_loeschen', sid=s.id) }}" class="inline" onsubmit="return confirm('Stimme in den Papierkorb legen?')">
             <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link gefahr">Löschen</button>
           </form>
         </span>
@@ -78,7 +87,9 @@
   }
 </script>
 {% endif %}
-<form method="post" action="{{ url_for('stueck_loeschen', stid=st.id) }}" onsubmit="return confirm('Das ganze Stück mit allen Stimmen löschen?')" class="unten">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="gefahr">Stück löschen</button>
+{% if not st.geloescht %}
+<form method="post" action="{{ url_for('stueck_loeschen', stid=st.id) }}" onsubmit="return confirm('Das ganze Stück mit allen Stimmen in den Papierkorb legen? Es verschwindet auch aus allen Mappen; im Papierkorb lässt es sich wiederherstellen.')" class="unten">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="gefahr">🗑 Stück löschen</button>
 </form>
+{% endif %}
 {% endblock %}

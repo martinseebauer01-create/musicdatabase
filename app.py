@@ -3,10 +3,12 @@
 Rollen:
   admin     – legt Benutzer an, vergibt Rollen; hat zusätzlich alle Archivar-Rechte
   archivar  – liest Noten ein (PDF), bearbeitet Daten, verwaltet Mappen und Freigaben
-  musikant  – sieht nur seine eigenen Stimmen in den für ihn freigegebenen Mappen
+  musikant  – sieht nur seine eigenen Stimmen in den für ihn freigegebenen Mappen,
+              dazu die Stimmen seines Registers (gleiches Instrument) zum Einspringen
 """
 import csv
 import io
+import json
 import unicodedata
 import os
 import re
@@ -186,8 +188,21 @@ def db_init():
         con.execute("ALTER TABLE stimmen ADD COLUMN omr_meldung TEXT DEFAULT ''")
     if "sortierung" not in {r[1] for r in con.execute("PRAGMA table_info(mappen)")}:
         con.execute("ALTER TABLE mappen ADD COLUMN sortierung TEXT DEFAULT 'alphabet'")  # oder 'eigene'
-    if "stimme" not in {r[1] for r in con.execute("PRAGMA table_info(mappe_freigaben)")}:
+    freigabe_spalten = {r[1] for r in con.execute("PRAGMA table_info(mappe_freigaben)")}
+    if "stimme" not in freigabe_spalten:
         con.execute("ALTER TABLE mappe_freigaben ADD COLUMN stimme TEXT")   # z.B. "1. Posaune"
+    if "eigene_stimme" not in freigabe_spalten:   # vom Musikanten selbst gewählt (Stimmen tauschen)
+        con.execute("ALTER TABLE mappe_freigaben ADD COLUMN eigene_stimme TEXT")
+    # Papierkorb: gelöschte Stücke bleiben erhalten, bis der Admin sie endgültig löscht
+    stueck_spalten = {r[1] for r in con.execute("PRAGMA table_info(stuecke)")}
+    for spalte in ("geloescht", "geloescht_von", "geloescht_mappen"):
+        if spalte not in stueck_spalten:
+            con.execute(f"ALTER TABLE stuecke ADD COLUMN {spalte} TEXT")
+    if "geloescht_aus" not in stueck_spalten:     # einzelne Stimme: aus welchem Stück sie kam
+        con.execute("ALTER TABLE stuecke ADD COLUMN geloescht_aus INTEGER")
+    # Neue Benutzer und vom Admin gesetzte Passwörter: beim ersten Anmelden eigenes Passwort vergeben
+    if "passwort_aendern" not in {r[1] for r in con.execute("PRAGMA table_info(benutzer)")}:
+        con.execute("ALTER TABLE benutzer ADD COLUMN passwort_aendern INTEGER NOT NULL DEFAULT 0")
     # Instrumentenliste (vom Admin änderbar) mit der eingebauten Partiturordnung füllen
     if not con.execute("SELECT 1 FROM instrumente LIMIT 1").fetchone():
         con.executemany("INSERT INTO instrumente(name, position) VALUES(?,?)",
@@ -226,6 +241,7 @@ class Benutzer(UserMixin):
         self.benutzername = row["benutzername"]
         self.name = row["name"] or row["benutzername"]
         self.rolle = row["rolle"]
+        self.passwort_aendern = bool(row["passwort_aendern"])
 
     @property
     def ist_admin(self):
@@ -284,7 +300,8 @@ app.jinja_env.globals.update(csrf_token=csrf_token, ROLLEN=ROLLEN)
 def _kontext():
     offen = 0
     if current_user.is_authenticated and current_user.ist_archivar:
-        offen = eins("SELECT COUNT(*) n FROM stimmen WHERE geprueft=0")["n"]
+        offen = eins("""SELECT COUNT(*) n FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                        WHERE s.geprueft=0 AND st.geloescht IS NULL""")["n"]
     return {"offen_zu_pruefen": offen,
             "auftritt": auftritt_stand() if current_user.is_authenticated else None}
 
@@ -297,7 +314,7 @@ def auftritt_stand():
 
 @app.before_request
 def _vorab():
-    if request.endpoint in ("static",):
+    if request.endpoint in ("static", "service_worker", "manifest"):
         return
     if request.method == "POST":
         token = request.form.get("csrf", "")
@@ -305,6 +322,12 @@ def _vorab():
             abort(400, "Ungültiges Formular – bitte Seite neu laden.")
     if request.endpoint != "einrichten" and eins("SELECT COUNT(*) n FROM benutzer")["n"] == 0:
         return redirect(url_for("einrichten"))
+    if (current_user.is_authenticated and current_user.passwort_aendern
+            and request.endpoint not in ("passwort", "abmelden")):
+        if request.endpoint in ("auftritt_status", "offline_daten"):
+            abort(403)
+        flash("Bitte vergib zuerst ein eigenes Passwort.", "fehler")
+        return redirect(url_for("passwort"))
 
 
 @app.route("/einrichten", methods=["GET", "POST"])
@@ -345,7 +368,10 @@ def anmelden():
 @login_required
 def abmelden():
     logout_user()
-    return redirect(url_for("anmelden"))
+    antwort = redirect(url_for("anmelden"))
+    # Offline gespeicherte Noten vom Gerät entfernen (geteilte Tablets)
+    antwort.headers["Clear-Site-Data"] = '"cache", "storage"'
+    return antwort
 
 
 @app.route("/passwort", methods=["GET", "POST"])
@@ -359,11 +385,15 @@ def passwort():
         elif len(neu) < 8 or neu != request.form.get("neu2"):
             flash("Neues Passwort: mindestens 8 Zeichen und beide Eingaben gleich.", "fehler")
         else:
-            db().execute("UPDATE benutzer SET passwort=? WHERE id=?", (generate_password_hash(neu), current_user.id))
+            if check_password_hash(row["passwort"], neu):
+                flash("Das neue Passwort muss sich vom bisherigen unterscheiden.", "fehler")
+                return render_template("passwort.html", pflicht=current_user.passwort_aendern)
+            db().execute("UPDATE benutzer SET passwort=?, passwort_aendern=0 WHERE id=?",
+                         (generate_password_hash(neu), current_user.id))
             db().commit()
             flash("Passwort geändert.", "ok")
             return redirect(url_for("start"))
-    return render_template("passwort.html")
+    return render_template("passwort.html", pflicht=current_user.passwort_aendern)
 
 
 @app.route("/")
@@ -377,7 +407,7 @@ def start():
 # --------------------------------------------------------------------------- Hilfsfunktionen
 
 def stueck_finden_oder_anlegen(titel, komponist="", arrangeur=""):
-    row = eins("SELECT * FROM stuecke WHERE tkey(titel)=?", titel_schluessel(titel))
+    row = eins("SELECT * FROM stuecke WHERE tkey(titel)=? AND geloescht IS NULL", titel_schluessel(titel))
     if row:
         if (komponist and not row["komponist"]) or (arrangeur and not row["arrangeur"]):
             db().execute("UPDATE stuecke SET komponist=?, arrangeur=? WHERE id=?",
@@ -445,7 +475,8 @@ def stimme_speichern(stimme_id, titel, komponist, arrangeur, stimme):
                      (titel, komponist, arrangeur, alt))
         ziel = alt
     else:
-        vorhanden = eins("SELECT id FROM stuecke WHERE tkey(titel)=? AND id<>?", titel_schluessel(titel), alt)
+        vorhanden = eins("SELECT id FROM stuecke WHERE tkey(titel)=? AND id<>? AND geloescht IS NULL",
+                         titel_schluessel(titel), alt)
         if vorhanden:
             ziel = vorhanden["id"]
             if komponist or arrangeur:
@@ -523,7 +554,8 @@ def ist_partitur(stimme):
 
 
 def bekannte_stimmen():
-    namen = {r["stimme"] for r in alle("SELECT DISTINCT stimme FROM stimmen WHERE stimme<>''")}
+    namen = {r["stimme"] for r in alle("""SELECT DISTINCT s.stimme FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                                          WHERE s.stimme<>'' AND st.geloescht IS NULL""")}
     return sorted(namen, key=sortierschluessel)
 
 
@@ -565,18 +597,20 @@ def passt_zu(stimme, vorgabe):
 
 
 def vorgabe_fuer(uid, stueck_id, mappe_id=None):
-    """Vom Archivar festgelegte Stimme: erst die für dieses Stück eingetragene
-    (z.B. Starparade -> 1. Posaune), sonst die Standard-Stimme der Mappe."""
+    """Festgelegte Stimme: erst die vom Archivar für dieses Stück eingetragene
+    (z.B. Starparade -> 1. Posaune), sonst die Standard-Stimme der Mappe – die selbst gewählte
+    des Musikanten (Stimmen getauscht) vor der des Archivars."""
     r = eins("SELECT stimme FROM stueck_besetzung WHERE benutzer_id=? AND stueck_id=?", uid, stueck_id)
     if r:
         return r["stimme"]
+    wirksam = "COALESCE(NULLIF(f.eigene_stimme,''), NULLIF(f.stimme,''))"
     if mappe_id:
-        r = eins("SELECT stimme FROM mappe_freigaben WHERE benutzer_id=? AND mappe_id=? AND COALESCE(stimme,'')<>''",
-                 uid, mappe_id)
+        r = eins(f"SELECT {wirksam} AS stimme FROM mappe_freigaben f WHERE f.benutzer_id=? AND f.mappe_id=? "
+                 f"AND {wirksam} IS NOT NULL", uid, mappe_id)
     else:
-        r = eins("""SELECT f.stimme FROM mappe_freigaben f JOIN mappe_stuecke ms ON ms.mappe_id=f.mappe_id
-                    WHERE f.benutzer_id=? AND ms.stueck_id=? AND COALESCE(f.stimme,'')<>''
-                    ORDER BY f.mappe_id DESC LIMIT 1""", uid, stueck_id)
+        r = eins(f"""SELECT {wirksam} AS stimme FROM mappe_freigaben f JOIN mappe_stuecke ms ON ms.mappe_id=f.mappe_id
+                     WHERE f.benutzer_id=? AND ms.stueck_id=? AND {wirksam} IS NOT NULL
+                     ORDER BY f.mappe_id DESC LIMIT 1""", uid, stueck_id)
     return r["stimme"] if r else None
 
 
@@ -687,17 +721,20 @@ def dateiname_sicher(text):
 @archivar_noetig
 def archiv():
     q = request.args.get("q", "").strip()
-    sql = "SELECT st.*, (SELECT COUNT(*) FROM stimmen s WHERE s.stueck_id=st.id) anzahl FROM stuecke st"
+    sql = """SELECT st.*, (SELECT COUNT(*) FROM stimmen s WHERE s.stueck_id=st.id) anzahl FROM stuecke st
+             WHERE st.geloescht IS NULL"""
     args = []
     if q:
         like = f"%{q}%"
-        sql += """ WHERE st.titel LIKE ? OR st.komponist LIKE ? OR st.arrangeur LIKE ?
-                   OR st.id IN (SELECT stueck_id FROM stimmen WHERE stimme LIKE ?)"""
+        sql += """ AND (st.titel LIKE ? OR st.komponist LIKE ? OR st.arrangeur LIKE ?
+                   OR st.id IN (SELECT stueck_id FROM stimmen WHERE stimme LIKE ?))"""
         args = [like] * 4
     stuecke = alle(sql + " ORDER BY st.titel COLLATE NOCASE", *args)
     stimmen = stimmen_je_stueck("SELECT * FROM stimmen")
     return render_template("archiv.html", stuecke=stuecke, stimmen=stimmen, q=q,
-                           gesamt=eins("SELECT COUNT(*) n FROM stimmen")["n"])
+                           gesamt=eins("""SELECT COUNT(*) n FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                                          WHERE st.geloescht IS NULL""")["n"],
+                           papierkorb=eins("SELECT COUNT(*) n FROM stuecke WHERE geloescht IS NOT NULL")["n"])
 
 
 def pdf_aufnehmen(inhalt, dateiname, herkunft=""):
@@ -914,19 +951,16 @@ def pruefen():
             n += 1
             if alte and wahl == "neu":                      # alte Fassung(en) ersetzen
                 weg += [a for a in alte if a != sid]
-        dateien = []
-        for sid in set(weg):
-            row = eins("SELECT * FROM stimmen WHERE id=?", sid)
-            if row:
-                db().execute("DELETE FROM stimmen WHERE id=?", (sid,))
-                dateien += [row["datei"], row["quelldatei"]]
-        leere_stuecke_entfernen()
+        for sid in set(weg):                                # doppelte Fassungen: in den Papierkorb
+            if eins("SELECT 1 FROM stimmen WHERE id=?", sid):
+                stimme_in_papierkorb(sid)
         db().commit()
-        dateien_loeschen_falls_unbenutzt(dateien)
-        flash(f"{n} Stimme(n) übernommen." + (f" {len(set(weg))} doppelte Fassung(en) gelöscht." if weg else ""), "ok")
+        flash(f"{n} Stimme(n) übernommen." + (f" {len(set(weg))} doppelte Fassung(en) in den Papierkorb gelegt."
+                                              if weg else ""), "ok")
         return redirect(url_for("pruefen"))
     eintraege = alle("""SELECT s.*, st.titel, st.komponist, st.arrangeur FROM stimmen s
-                        JOIN stuecke st ON st.id=s.stueck_id WHERE s.geprueft=0 ORDER BY s.id""")
+                        JOIN stuecke st ON st.id=s.stueck_id WHERE s.geprueft=0 AND st.geloescht IS NULL
+                        ORDER BY s.id""")
     # Gibt es diese Stimme im Stück schon (früher eingelesen)?
     doppelt = {}
     for e in eintraege:
@@ -950,23 +984,22 @@ def stimme_bearbeiten(sid):
                          request.form.get("arrangeur", "").strip(), request.form.get("stimme", ""))
         db().commit()
         flash("Gespeichert.", "ok")
-        naechste = eins("SELECT id FROM stimmen WHERE geprueft=0 ORDER BY id")
+        naechste = eins("""SELECT s.id FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                           WHERE s.geprueft=0 AND st.geloescht IS NULL ORDER BY s.id""")
         if request.form.get("weiter") and naechste:
             return redirect(url_for("stimme_bearbeiten", sid=naechste["id"]))
         neu = eins("SELECT stueck_id FROM stimmen WHERE id=?", sid)
         return redirect(url_for("stueck", stid=neu["stueck_id"]))
-    titel = [r["titel"] for r in alle("SELECT titel FROM stuecke ORDER BY titel COLLATE NOCASE")]
+    titel = [r["titel"] for r in alle("SELECT titel FROM stuecke WHERE geloescht IS NULL ORDER BY titel COLLATE NOCASE")]
     return render_template("stimme.html", s=row, omr_text=OMR_STATUS, omr_programm=bool(omr_noten.audiveris_finden()), bekannte=bekannte_stimmen(), titel_liste=titel)
 
 
 def stimme_loeschen_intern(sid, ziel):
     row = eins("SELECT * FROM stimmen WHERE id=?", sid)
     if row:
-        db().execute("DELETE FROM stimmen WHERE id=?", (sid,))
-        leere_stuecke_entfernen()
+        stimme_in_papierkorb(sid)
         db().commit()
-        dateien_loeschen_falls_unbenutzt([row["datei"], row["quelldatei"]])
-        flash(f"Stimme „{row['stimme'] or row['originalname']}“ gelöscht.", "ok")
+        flash(f"Stimme „{row['stimme'] or row['originalname']}“ in den Papierkorb gelegt.", "ok")
     return redirect(ziel)
 
 
@@ -1029,7 +1062,8 @@ def omr_verarbeiten(ausgabe=None, stopp=None, max_anzahl=None):
         n = 0
         while not (stopp and stopp.is_set()) and (max_anzahl is None or n < max_anzahl):
             r = eins("""SELECT s.id, s.datei, s.stimme, st.titel FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
-                        WHERE s.omr_status='wartet' ORDER BY s.geprueft DESC, s.id LIMIT 1""")
+                        WHERE s.omr_status='wartet' AND st.geloescht IS NULL
+                        ORDER BY s.geprueft DESC, s.id LIMIT 1""")
             if not r:
                 break
             db().execute("UPDATE stimmen SET omr_status='laeuft', omr_meldung='' WHERE id=?", (r["id"],))
@@ -1204,7 +1238,8 @@ def stueck(stid):
         komp = request.form.get("komponist", "").strip()
         arr = request.form.get("arrangeur", "").strip()
         notiz = request.form.get("notiz", "").strip()
-        anderes = eins("SELECT * FROM stuecke WHERE tkey(titel)=? AND id<>?", titel_schluessel(titel), stid)
+        anderes = eins("SELECT * FROM stuecke WHERE tkey(titel)=? AND id<>? AND geloescht IS NULL",
+                       titel_schluessel(titel), stid)
         if anderes:  # gleicher Titel existiert schon -> zusammenführen
             db().execute("UPDATE stimmen SET stueck_id=? WHERE stueck_id=?", (anderes["id"], stid))
             db().execute("""INSERT OR IGNORE INTO mappe_stuecke(mappe_id, stueck_id, position)
@@ -1251,15 +1286,116 @@ def stueck_gesamt_pdf(stid):
 @app.route("/stueck/<int:stid>/loeschen", methods=["POST"])
 @archivar_noetig
 def stueck_loeschen(stid):
-    st = eins("SELECT * FROM stuecke WHERE id=?", stid)
+    st = eins("SELECT * FROM stuecke WHERE id=? AND geloescht IS NULL", stid)
     if st:
-        rows = alle("SELECT datei, quelldatei FROM stimmen WHERE stueck_id=?", stid)
-        db().execute("DELETE FROM stimmen WHERE stueck_id=?", (stid,))
-        db().execute("DELETE FROM stuecke WHERE id=?", (stid,))
+        n = eins("SELECT COUNT(*) n FROM stimmen WHERE stueck_id=?", stid)["n"]
+        stueck_in_papierkorb(stid)
         db().commit()
-        dateien_loeschen_falls_unbenutzt([r["datei"] for r in rows] + [r["quelldatei"] for r in rows])
-        flash(f"Stück „{st['titel']}“ mit {len(rows)} Stimme(n) gelöscht.", "ok")
+        flash(f"Stück „{st['titel']}“ mit {n} Stimme(n) in den Papierkorb gelegt.", "ok")
     return redirect(url_for("archiv"))
+
+
+# --------------------------------------------------------------------------- Papierkorb
+
+def stueck_in_papierkorb(stid):
+    """Stück ausblenden statt löschen. Die Mappen, in denen es war, werden gemerkt und beim
+    Wiederherstellen wieder befüllt; Musikanten und Kapellmeister sehen es sofort nicht mehr."""
+    mappen = [[r["mappe_id"], r["position"]] for r in alle(
+        "SELECT mappe_id, position FROM mappe_stuecke WHERE stueck_id=?", stid)]
+    db().execute("""UPDATE stuecke SET geloescht=CURRENT_TIMESTAMP, geloescht_von=?, geloescht_mappen=?
+                    WHERE id=?""", (current_user.name, json.dumps(mappen), stid))
+    db().execute("DELETE FROM mappe_stuecke WHERE stueck_id=?", (stid,))
+    db().execute("""UPDATE auftritt SET aktiv=0, version=version+1, geaendert=CURRENT_TIMESTAMP
+                    WHERE stueck_id=? AND aktiv=1""", (stid,))
+
+
+def stimme_in_papierkorb(sid):
+    """Einzelne Stimme in den Papierkorb: Sie kommt in einen eigenen, gelöschten Eintrag, der sich
+    merkt, aus welchem Stück sie stammt. Ist es die letzte Stimme, wandert das ganze Stück hinein."""
+    row = eins("SELECT s.*, st.titel, st.komponist, st.arrangeur FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id "
+               "WHERE s.id=?", sid)
+    if not row:
+        return
+    if eins("SELECT COUNT(*) n FROM stimmen WHERE stueck_id=?", row["stueck_id"])["n"] <= 1:
+        stueck_in_papierkorb(row["stueck_id"])
+        return
+    neu = db().execute("""INSERT INTO stuecke(titel, komponist, arrangeur, geloescht, geloescht_von,
+                          geloescht_mappen, geloescht_aus) VALUES(?,?,?,CURRENT_TIMESTAMP,?,'[]',?)""",
+                       (row["titel"], row["komponist"], row["arrangeur"], current_user.name,
+                        row["stueck_id"])).lastrowid
+    db().execute("UPDATE stimmen SET stueck_id=? WHERE id=?", (neu, sid))
+
+
+def wiederherstellen(stid):
+    """Gibt die Stück-ID zurück, unter der die Noten jetzt wieder im Archiv stehen."""
+    st = eins("SELECT * FROM stuecke WHERE id=? AND geloescht IS NOT NULL", stid)
+    if not st:
+        return None
+    ziel = None
+    if st["geloescht_aus"]:
+        r = eins("SELECT id FROM stuecke WHERE id=? AND geloescht IS NULL", st["geloescht_aus"])
+        ziel = r["id"] if r else None
+    if not ziel:    # inzwischen neu eingelesen? -> zusammenführen statt doppelt anlegen
+        r = eins("SELECT id FROM stuecke WHERE tkey(titel)=? AND id<>? AND geloescht IS NULL",
+                 titel_schluessel(st["titel"]), stid)
+        ziel = r["id"] if r else None
+    mappen = json.loads(st["geloescht_mappen"] or "[]")
+    if ziel:
+        db().execute("UPDATE stimmen SET stueck_id=? WHERE stueck_id=?", (ziel, stid))
+        db().execute("DELETE FROM stuecke WHERE id=?", (stid,))
+    else:
+        ziel = stid
+        db().execute("""UPDATE stuecke SET geloescht=NULL, geloescht_von=NULL, geloescht_mappen=NULL,
+                        geloescht_aus=NULL WHERE id=?""", (stid,))
+    for mid, pos in mappen:
+        db().execute("""INSERT OR IGNORE INTO mappe_stuecke(mappe_id, stueck_id, position)
+                        SELECT ?, ?, ? WHERE EXISTS(SELECT 1 FROM mappen WHERE id=?)""", (mid, ziel, pos, mid))
+    return ziel
+
+
+def endgueltig_loeschen(stid):
+    rows = alle("SELECT datei, quelldatei FROM stimmen WHERE stueck_id=?", stid)
+    db().execute("DELETE FROM stimmen WHERE stueck_id=?", (stid,))
+    db().execute("DELETE FROM stuecke WHERE id=? AND geloescht IS NOT NULL", (stid,))
+    return [r["datei"] for r in rows] + [r["quelldatei"] for r in rows]
+
+
+@app.route("/papierkorb", methods=["GET", "POST"])
+@archivar_noetig
+def papierkorb():
+    if request.method == "POST":
+        aktion = request.form.get("aktion")
+        stid = request.form.get("stueck_id", type=int)
+        if aktion == "wiederherstellen" and stid:
+            ziel = wiederherstellen(stid)
+            db().commit()
+            if ziel:
+                st = eins("SELECT titel FROM stuecke WHERE id=?", ziel)
+                flash(f"„{st['titel']}“ wiederhergestellt.", "ok")
+                return redirect(url_for("stueck", stid=ziel))
+        elif aktion in ("endgueltig", "leeren"):
+            if not current_user.ist_admin:
+                abort(403)
+            ids = [stid] if aktion == "endgueltig" else \
+                [r["id"] for r in alle("SELECT id FROM stuecke WHERE geloescht IS NOT NULL")]
+            dateien = []
+            for i in ids:
+                dateien += endgueltig_loeschen(i)
+            db().commit()
+            dateien_loeschen_falls_unbenutzt(dateien)
+            flash(f"{len(ids)} Eintrag/Einträge endgültig gelöscht.", "ok")
+        return redirect(url_for("papierkorb"))
+    eintraege = []
+    for st in alle("SELECT * FROM stuecke WHERE geloescht IS NOT NULL ORDER BY geloescht DESC, id DESC"):
+        herkunft = eins("SELECT titel, geloescht FROM stuecke WHERE id=?", st["geloescht_aus"]) \
+            if st["geloescht_aus"] else None
+        eintraege.append({"st": st, "stimmen": sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", st["id"])),
+                          "herkunft": herkunft, "mappen": []})
+    for e in eintraege:     # Namen der Mappen, aus denen das Stück entfernt wurde
+        ids = [m for m, _ in json.loads(e["st"]["geloescht_mappen"] or "[]")]
+        e["mappen"] = [m["name"] for m in alle(
+            f"SELECT name FROM mappen WHERE id IN ({','.join('?' * len(ids))}) ORDER BY name", *ids)] if ids else []
+    return render_template("papierkorb.html", eintraege=eintraege)
 
 
 @app.route("/export.csv")
@@ -1271,7 +1407,7 @@ def export_csv():
     for r in alle("""SELECT st.titel, st.komponist, st.arrangeur, s.stimme, s.originalname, s.geprueft,
                      (SELECT GROUP_CONCAT(m.name, ', ') FROM mappen m JOIN mappe_stuecke ms ON ms.mappe_id=m.id
                       WHERE ms.stueck_id=st.id) mappen
-                     FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                     FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id WHERE st.geloescht IS NULL
                      ORDER BY st.titel COLLATE NOCASE, s.stimme"""):
         w.writerow([r["titel"], r["komponist"], r["arrangeur"], r["stimme"], r["originalname"],
                     "ja" if r["geprueft"] else "nein", r["mappen"] or ""])
@@ -1358,7 +1494,7 @@ def mappe(mid):
     stimmen = stimmen_je_stueck("""SELECT s.* FROM stimmen s JOIN mappe_stuecke ms ON ms.stueck_id=s.stueck_id
                                    WHERE ms.mappe_id=?""", mid)
     verfuegbar = alle("""SELECT * FROM stuecke WHERE id NOT IN (SELECT stueck_id FROM mappe_stuecke WHERE mappe_id=?)
-                         ORDER BY titel COLLATE NOCASE""", mid)
+                         AND geloescht IS NULL ORDER BY titel COLLATE NOCASE""", mid)
     freigegeben = {r["benutzer_id"]: r["stimme"] or "" for r in alle(
         "SELECT benutzer_id, stimme FROM mappe_freigaben WHERE mappe_id=?", mid)}
     musikanten = []
@@ -1400,7 +1536,8 @@ def mappe_zip(mid):
 
 def mappe_musikanten(mid):
     """Für die Mappe freigegebene, aktive Musikanten mit Instrumenten und Standard-Stimme."""
-    return alle("""SELECT b.*, f.stimme AS standard FROM benutzer b JOIN mappe_freigaben f ON f.benutzer_id=b.id
+    return alle("""SELECT b.*, f.stimme AS standard, f.eigene_stimme AS eigene
+                   FROM benutzer b JOIN mappe_freigaben f ON f.benutzer_id=b.id
                    WHERE f.mappe_id=? AND b.rolle='musikant' AND b.aktiv=1
                    ORDER BY b.name COLLATE NOCASE, b.benutzername""", mid)
 
@@ -1419,7 +1556,8 @@ def besetzung(mid):
         for b in leute:
             standard = request.form.get(f"standard_{b['id']}", "").strip()
             if standard != (b["standard"] or ""):
-                db().execute("UPDATE mappe_freigaben SET stimme=? WHERE mappe_id=? AND benutzer_id=?",
+                # neue Festlegung des Archivars ersetzt auch einen Tausch, den der Musikant selbst eingestellt hat
+                db().execute("UPDATE mappe_freigaben SET stimme=?, eigene_stimme=NULL WHERE mappe_id=? AND benutzer_id=?",
                              (standard or None, mid, b["id"]))
                 db().execute("""DELETE FROM stimmen_wahl WHERE benutzer_id=? AND stueck_id IN
                                 (SELECT stueck_id FROM mappe_stuecke WHERE mappe_id=?)""", (b["id"], mid))
@@ -1451,7 +1589,7 @@ def besetzung(mid):
         for st in stuecke:
             kandidaten = kandidaten_fuer(b["id"], st["id"], tags)
             eigen = eins("SELECT stimme FROM stueck_besetzung WHERE stueck_id=? AND benutzer_id=?", st["id"], b["id"])
-            ohne = _treffer(kandidaten, b["standard"]) or (kandidaten[0] if kandidaten else None)
+            ohne = _treffer(kandidaten, b["eigene"] or b["standard"]) or (kandidaten[0] if kandidaten else None)
             zellen.append({"st": st, "kandidaten": kandidaten, "eigen": eigen["stimme"] if eigen else "",
                            "standard": ohne["stimme"] if ohne else ""})
         zeilen.append({"b": b, "tags": tags, "optionen": vorgabe_optionen(tags, mid), "zellen": zellen})
@@ -1470,7 +1608,7 @@ def druck_reihenfolge(mid, leute):
     liste = []
     for b in leute:
         teile = druck_teile(mid, b["id"])
-        haupt = b["standard"] or next((x["stimme"] for _, x in teile if x), "")
+        haupt = b["eigene"] or b["standard"] or next((x["stimme"] for _, x in teile if x), "")
         liste.append({"b": b, "teile": teile, "stimme": haupt})
     liste.sort(key=lambda x: (sortierschluessel(x["stimme"]), alphabetisch(x["b"]["name"] or x["b"]["benutzername"])))
     return liste
@@ -1617,7 +1755,7 @@ def benutzer():
         elif eins("SELECT 1 FROM benutzer WHERE benutzername=?", bn):
             flash("Diesen Benutzernamen gibt es schon.", "fehler")
         else:
-            db().execute("INSERT INTO benutzer(benutzername, name, passwort, rolle) VALUES(?,?,?,?)",
+            db().execute("INSERT INTO benutzer(benutzername, name, passwort, rolle, passwort_aendern) VALUES(?,?,?,?,1)",
                          (bn, request.form.get("name", "").strip(), generate_password_hash(pw), r))
             db().commit()
             flash(f"Benutzer „{bn}“ angelegt." + (" Gib ihm unter „Musikanten“ seine Instrumente."
@@ -1654,7 +1792,9 @@ def benutzer_aendern(uid):
         if len(pw) < 8:
             flash("Passwort nicht geändert: mindestens 8 Zeichen.", "fehler")
         else:
-            db().execute("UPDATE benutzer SET passwort=? WHERE id=?", (generate_password_hash(pw), uid))
+            # vom Admin gesetztes Passwort: beim nächsten Anmelden muss ein eigenes vergeben werden
+            db().execute("UPDATE benutzer SET passwort=?, passwort_aendern=? WHERE id=?",
+                         (generate_password_hash(pw), 0 if uid == current_user.id else 1, uid))
     db().commit()
     flash(f"Benutzer „{b['benutzername']}“ gespeichert.", "ok")
     return redirect(url_for("benutzer"))
@@ -1676,10 +1816,126 @@ def meine_noten():
             mappen.append((m, stuecke))
         return render_template("kapellmeister.html", mappen=mappen)
     liste = []
-    for m in alle("""SELECT m.*, f.stimme AS zugewiesen FROM mappen m JOIN mappe_freigaben f ON f.mappe_id=m.id
+    tags = current_user.instrumente()
+    for m in alle("""SELECT m.*, f.stimme AS zugewiesen, f.eigene_stimme AS eigene FROM mappen m
+                     JOIN mappe_freigaben f ON f.mappe_id=m.id
                      WHERE f.benutzer_id=? ORDER BY m.name COLLATE NOCASE""", current_user.id):
-        liste.append((m, musikant_stimmen_in_mappe(current_user, m["id"])))
-    return render_template("meine_noten.html", mappen=liste, instrumente=current_user.instrumente())
+        kollegen = register_kollegen(current_user.id, m["id"])
+        liste.append({"m": m, "stuecke": musikant_stimmen_in_mappe(current_user, m["id"]),
+                      "optionen": vorgabe_optionen(tags, m["id"]), "kollegen": kollegen,
+                      "wer": wer_spielt(kollegen, m["id"])})
+    return render_template("meine_noten.html", mappen=liste, instrumente=tags)
+
+
+def register_kollegen(uid, mappe_id):
+    """Andere Musikanten derselben Mappe, die ein Instrument mit uid teilen (gleiches Register)."""
+    eigene = set(benutzer_instrumente(uid))
+    leute = []
+    for b in mappe_musikanten(mappe_id):
+        gemeinsam = [t for t in benutzer_instrumente(b["id"]) if t in eigene]
+        if b["id"] != uid and gemeinsam:
+            leute.append({"id": b["id"], "name": b["name"] or b["benutzername"], "instrumente": gemeinsam,
+                          "stimme": b["eigene"] or b["standard"] or ""})
+    return leute
+
+
+def wer_spielt(kollegen, mappe_id, stueck_ids=None):
+    """{(stueck_id, stimme_id): [Namen]} – welche Stimme die Register-Kollegen je Stück spielen."""
+    ergebnis = {}
+    ids = stueck_ids if stueck_ids is not None else [st["id"] for st in mappe_stuecke(mappe_id)]
+    for k in kollegen:
+        tags = benutzer_instrumente(k["id"])
+        for stid in ids:
+            _, gew = musikant_auswahl(k["id"], stid, tags, mappe_id)
+            if gew:
+                ergebnis.setdefault((stid, gew["id"]), []).append(k["name"])
+    return ergebnis
+
+
+@app.route("/meine-noten/mappe/<int:mid>/stimme", methods=["POST"])
+@login_required
+def eigene_standardstimme(mid):
+    """Musikant legt seine Standard-Stimme für eine Mappe selbst fest (z.B. Stimmen tauschen)."""
+    f = eins("SELECT * FROM mappe_freigaben WHERE mappe_id=? AND benutzer_id=?", mid, current_user.id)
+    if not f:
+        abort(403)
+    neu = request.form.get("stimme", "").strip()
+    if neu and neu not in vorgabe_optionen(current_user.instrumente(), mid):
+        abort(400)
+    if neu == (f["stimme"] or ""):
+        neu = ""                                    # wie vom Archivar vorgesehen
+    db().execute("UPDATE mappe_freigaben SET eigene_stimme=? WHERE mappe_id=? AND benutzer_id=?",
+                 (neu or None, mid, current_user.id))
+    # bisherige Wahl je Stück verwerfen, damit die neue Standard-Stimme überall gilt
+    db().execute("""DELETE FROM stimmen_wahl WHERE benutzer_id=? AND stueck_id IN
+                    (SELECT stueck_id FROM mappe_stuecke WHERE mappe_id=?)""", (current_user.id, mid))
+    db().commit()
+    flash(f"Deine Stimme in dieser Mappe: {neu}." if neu else
+          "Deine Stimme ist wieder die vom Archivar vorgesehene.", "ok")
+    return redirect(url_for("meine_noten") + f"#mappe{mid}")
+
+
+@app.route("/meine-noten/mappe/<int:mid>/fuer/<int:uid>")
+@login_required
+def einspringen(mid, uid):
+    """Ein Kollege aus dem Register fehlt: alle seine Stimmen der Mappe auf einen Blick."""
+    if not eins("SELECT 1 FROM mappe_freigaben WHERE mappe_id=? AND benutzer_id=?", mid, current_user.id):
+        abort(403)
+    kollege = next((k for k in register_kollegen(current_user.id, mid) if k["id"] == uid), None)
+    if not kollege:
+        abort(403)
+    m = eins("SELECT * FROM mappen WHERE id=?", mid)
+    eigene = set(current_user.instrumente())
+    tags = benutzer_instrumente(uid)
+    zeilen = []
+    for st in mappe_stuecke(mid):
+        _, gew = musikant_auswahl(uid, st["id"], tags, mid)
+        zeilen.append((st, gew if gew and familie(gew["stimme"]) in eigene else None))
+    return render_template("einspringen.html", m=m, kollege=kollege, zeilen=zeilen)
+
+
+# --------------------------------------------------------------------------- Offline (Web-App)
+
+@app.route("/offline/daten.json")
+@login_required
+def offline_daten():
+    """Die Noten, die ein Musikant auf seinem Gerät offline vorhält: in jeder freigegebenen Mappe
+    genau seine Stimme je Stück. Die App vergleicht das bei jeder Verbindung mit ihrem Speicher."""
+    mappen = []
+    if current_user.rolle == "musikant":
+        for m in alle("""SELECT m.* FROM mappen m JOIN mappe_freigaben f ON f.mappe_id=m.id
+                         WHERE f.benutzer_id=? ORDER BY m.name COLLATE NOCASE""", current_user.id):
+            stuecke = []
+            for st, _k, gew in musikant_stimmen_in_mappe(current_user, m["id"]):
+                stuecke.append({"id": st["id"], "titel": st["titel"], "komponist": st["komponist"] or "",
+                                "arrangeur": st["arrangeur"] or "",
+                                "stimme": gew["stimme"] if gew else None,
+                                "pdf": url_for("stimme_pdf", sid=gew["id"], v=gew["datei"][:12]) if gew else None})
+            mappen.append({"id": m["id"], "name": m["name"], "beschreibung": m["beschreibung"] or "",
+                           "stuecke": stuecke})
+    antwort = jsonify({"benutzer": current_user.id, "name": current_user.name,
+                       "stand": datetime.now().isoformat(timespec="seconds"), "mappen": mappen})
+    antwort.headers["Cache-Control"] = "no-store"
+    return antwort
+
+
+@app.route("/offline")
+@login_required
+def offline():
+    return render_template("offline.html")
+
+
+@app.route("/sw.js")
+def service_worker():
+    antwort = send_file(os.path.join(BASIS, "static", "sw.js"), mimetype="text/javascript", max_age=0)
+    antwort.headers["Cache-Control"] = "no-cache"
+    return antwort
+
+
+@app.route("/manifest.webmanifest")
+def manifest():
+    return send_file(os.path.join(BASIS, "static", "manifest.webmanifest"),
+                     mimetype="application/manifest+json", max_age=3600)
 
 
 @app.route("/meine-noten/wahl", methods=["POST"])
@@ -1725,7 +1981,7 @@ def auftritt():
             if aktion in ("weiter", "zurueck") and a["stueck_id"] in liste:
                 i = liste.index(a["stueck_id"]) + (1 if aktion == "weiter" else -1)
                 stid = liste[i] if 0 <= i < len(liste) else None
-            if stid and (stid in liste or eins("SELECT 1 FROM stuecke WHERE id=?", stid)):
+            if stid and (stid in liste or eins("SELECT 1 FROM stuecke WHERE id=? AND geloescht IS NULL", stid)):
                 db().execute("""UPDATE auftritt SET aktiv=1, mappe_id=?, stueck_id=?, version=version+1,
                                 geaendert=CURRENT_TIMESTAMP WHERE id=1""", (mid, stid))
         db().commit()
@@ -1756,9 +2012,18 @@ def auftritt_daten():
         kandidaten = sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", a["stueck_id"]))
         gewaehlt = next((k for k in kandidaten if ist_partitur(k["stimme"])), kandidaten[0] if kandidaten else None)
     else:
-        kandidaten, gewaehlt = musikant_auswahl(current_user.id, a["stueck_id"])
-    d["kandidaten"] = [{"id": k["id"], "stimme": k["stimme"] or "?", "pdf": url_for("stimme_pdf", sid=k["id"])}
-                       for k in kandidaten]
+        frei = bool(a["mappe_id"] and eins("SELECT 1 FROM mappe_freigaben WHERE mappe_id=? AND benutzer_id=?",
+                                           a["mappe_id"], current_user.id))
+        kandidaten, gewaehlt = musikant_auswahl(current_user.id, a["stueck_id"],
+                                                mappe_id=a["mappe_id"] if frei else None)
+    wer = {}
+    if not current_user.sieht_alle_stimmen and frei:
+        wer = wer_spielt(register_kollegen(current_user.id, a["mappe_id"]), a["mappe_id"], [a["stueck_id"]])
+    d["kandidaten"] = []
+    for k in kandidaten:
+        namen = wer.get((a["stueck_id"], k["id"]), [])
+        d["kandidaten"].append({"id": k["id"], "pdf": url_for("stimme_pdf", sid=k["id"]),
+                                "stimme": (k["stimme"] or "?") + (f" ({', '.join(namen)})" if namen else "")})
     if gewaehlt:
         d.update(gewaehlt=gewaehlt["id"], pdf=url_for("stimme_pdf", sid=gewaehlt["id"]))
     return d

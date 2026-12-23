@@ -8,10 +8,13 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 
 | Rolle | Darf |
 |---|---|
-| **Administrator** | Benutzer anlegen, Rollen vergeben, Passwörter zurücksetzen, **Instrumente** verwalten (hinzufügen, löschen, Reihenfolge) – plus alles, was der Archivar darf |
-| **Archivar** | PDFs einlesen, erkannte Daten prüfen und bearbeiten, Noten herunterladen/exportieren, Mappen zusammenstellen und für Musikanten freigeben, Musikanten ihre Stimmen zuordnen |
+| **Administrator** | Benutzer anlegen, Rollen vergeben, Passwörter zurücksetzen, **Instrumente** verwalten (hinzufügen, löschen, Reihenfolge), den **Papierkorb** endgültig leeren – plus alles, was der Archivar darf |
+| **Archivar** | PDFs einlesen, erkannte Daten prüfen und bearbeiten, Noten herunterladen/exportieren, Mappen zusammenstellen und für Musikanten freigeben, Musikanten ihre Stimmen zuordnen, Gelöschtes aus dem Papierkorb zurückholen |
 | **Kapellmeister** | sieht alle Mappen mit allen Stimmen, vor allem die **Partitur** (Direktion); steuert den **Auftritt**; kann sonst nichts ändern |
-| **Musikant** | hat ein oder mehrere Instrumente (z. B. Posaune); sieht in freigegebenen Mappen nur Stimmen dieser Instrumente, wählt seine (1./2./3. Posaune …) – die Wahl bleibt je Stück gespeichert |
+| **Musikant** | hat ein oder mehrere Instrumente (z. B. Posaune); sieht in freigegebenen Mappen nur Stimmen dieser Instrumente, wählt seine (1./2./3. Posaune …) – die Wahl bleibt je Stück gespeichert; kann seine Stimme je Mappe selbst tauschen und für fehlende Kollegen aus seinem Register einspringen; hat seine Stimmen **offline** am Gerät |
+
+**Passwörter:** Wer vom Administrator angelegt wird (oder ein neues Passwort von ihm bekommt), muss beim ersten
+Anmelden ein eigenes Passwort vergeben, bevor er etwas anderes öffnen kann. In der Benutzerliste steht bis dahin „Startpasswort“.
 
 ## Ablauf
 
@@ -41,6 +44,28 @@ die eingebettete PDFs nicht anzeigen; wird beim Öffnen von jsDelivr geladen). *
 Bildschirmbreite (höhere Seiten scrollen nach unten); bei mehrseitigen Stücken nach links/rechts wischen.
 Rechts tippen = weiter, links = zurück, Mitte = Leiste; Pfeiltasten/Blätterpedale gehen auch.
 Das Vollbild bleibt beim Stückwechsel erhalten, und der Bildschirm bleibt (wo der Browser es erlaubt) an.
+
+**Stimmen tauschen:** Unter „Meine Noten“ stellt jeder Musikant je Mappe *Meine Stimme in dieser Mappe* ein
+(z. B. 2. statt 1. Posaune, wenn zwei tauschen). Das gilt für alle Stücke der Mappe, die der Archivar nicht einzeln
+anders festgelegt hat. Der Archivar sieht das in der **Besetzung** („selbst gewählt“); legt er dort einen neuen
+Standard fest, gilt wieder seiner. Auch **Drucken** nimmt die getauschte Stimme.
+
+**Register / Einspringen:** Musikanten mit demselben Instrument in derselben Mappe bilden ein Register
+(z. B. Martin, Maximilian und Gabriel = Posaune). Fehlt Gabriel, tippt Martin bei der Mappe auf **„Für Gabriel spielen“**
+und bekommt alle Stimmen, die Gabriel in dieser Mappe spielt, auf einen Blick – seine eigene Wahl bleibt unverändert.
+In den Stimmenlisten (auch im Auftritt) steht dazu, wer welche Stimme spielt, z. B. „2. Posaune (Gabriel)“.
+
+**Offline-Noten (Web-App):** Bei jedem Besuch mit Internet speichert das Tablet/Handy eines Musikanten seine
+zugewiesene Stimme aus jeder freigegebenen Mappe und gleicht sie ab (neue laden, geänderte ersetzen, entfernte löschen).
+Ohne Verbindung öffnet sich automatisch die **Offline-Ansicht** mit Mappen, Stücken, Vollbild und Blättern.
+Alle anderen Stimmen gibt es weiterhin online. Über „Zum Startbildschirm hinzufügen“ / „App installieren“ startet das
+Notenarchiv wie eine App. Beim **Abmelden** werden die gespeicherten Noten vom Gerät gelöscht.
+Voraussetzung: Aufruf über **https** (z. B. Tailscale-Funnel-Adresse) – über `http://192.168…` erlauben Browser das nicht.
+
+**Papierkorb:** Gelöschte Stücke und Stimmen (auch verworfene doppelte Fassungen) kommen in den Papierkorb
+(Archiv → 🗑 Papierkorb) und verschwinden sofort aus Mappen, Musikanten-Ansichten und Offline-Speicher.
+**Wiederherstellen** holt sie zurück – auch in die Mappen, in denen sie waren; wurde inzwischen ein Stück mit gleichem
+Titel neu eingelesen, werden beide zusammengeführt. Endgültig löschen (einzeln oder „Papierkorb leeren“) kann nur der Administrator.
 
 ## MusicXML (Notenerkennung)
 

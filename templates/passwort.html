@@ -3,6 +3,8 @@
 {% block inhalt %}
 <form method="post" class="karte schmal">
   <h1>Passwort ändern</h1>
+  {% if pflicht %}<p class="hinweis">Dein Passwort wurde vom Administrator vergeben. Bitte wähle jetzt ein eigenes,
+    das nur du kennst – erst danach geht es weiter. Als „aktuelles Passwort“ gibst du das vom Administrator ein.</p>{% endif %}
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <label>Aktuelles Passwort <input type="password" name="alt" required autocomplete="current-password"></label>
   <label>Neues Passwort (mind. 8 Zeichen) <input type="password" name="neu" required minlength="8" autocomplete="new-password"></label>

@@ -8,6 +8,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@400;700&family=Roboto:wght@400;500;700&display=swap">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="manifest" href="{{ url_for('manifest') }}">
+  <meta name="theme-color" content="#68a94a">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
 </head>
 <body>
 <header class="kopf">
@@ -43,6 +46,13 @@
   {% endfor %}
   {% block inhalt %}{% endblock %}
 </main>
+{% if current_user.is_authenticated and current_user.rolle == 'musikant' and not current_user.passwort_aendern %}
+<script type="module">
+  // Eigene Stimmen offline auf dem Gerät halten und bei jeder Verbindung abgleichen
+  import { einrichten } from "{{ url_for('static', filename='offline.js') }}";
+  einrichten(document.querySelector("[data-offline-status]"));
+</script>
+{% endif %}
 {% if current_user.is_authenticated and current_user.rolle == 'musikant' and request.endpoint != 'auftritt' %}
 <script>
   // Startet der Kapellmeister ein Stück, springen Musikanten auf jeder Seite automatisch zum Auftritt.

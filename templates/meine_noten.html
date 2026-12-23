@@ -5,18 +5,54 @@
 <p class="hinweis">Deine Instrumente: <b>{{ instrumente|join(', ') if instrumente else 'noch keine zugeordnet – bitte beim Archivar melden' }}</b>.
   Gibt es in einem Stück mehrere passende Stimmen (z.B. 1., 2., 3. Posaune), wähle deine aus –
   beim nächsten Mal wird dieselbe Stimme angezeigt.</p>
+
+<div class="karte offline-karte" data-offline-status hidden>
+  <div class="zeile">
+    <div><b>📥 Offline-Noten</b> <span data-offline-text>werden vorbereitet …</span></div>
+    <a class="knopf" href="{{ url_for('offline') }}">Offline-Noten anzeigen</a>
+  </div>
+  <p class="hinweis">Deine Stimmen aus allen Mappen sind auf diesem Gerät gespeichert und funktionieren auch ohne Internet.
+    Bei jeder Verbindung wird geprüft, ob sich etwas geändert hat. Tipp: Im Browser-Menü „Zum Startbildschirm hinzufügen“
+    bzw. „App installieren“ – dann startet das Notenarchiv wie eine App.</p>
+</div>
+
 {% if not mappen %}
   <div class="karte leer">Für dich ist noch keine Mappe freigegeben.</div>
 {% endif %}
-{% for m, stuecke in mappen %}
-<section class="karte">
+{% for e in mappen %}{% set m = e.m %}
+<section class="karte" id="mappe{{ m.id }}">
   <div class="zeile">
     <h2>{{ m.name }}{% if m.beschreibung %} <small>{{ m.beschreibung }}</small>{% endif %}
-      {% if m.zugewiesen %}<span class="etikett">deine Stimme: {{ m.zugewiesen }}</span>{% endif %}</h2>
+      {% if m.eigene or m.zugewiesen %}<span class="etikett">deine Stimme: {{ m.eigene or m.zugewiesen }}</span>{% endif %}</h2>
     <a class="knopf" href="{{ url_for('mappe_zip', mid=m.id) }}">Alle als ZIP</a>
   </div>
+
+  <div class="mappe-einstellungen">
+    {% if e.optionen %}
+    <form method="post" action="{{ url_for('eigene_standardstimme', mid=m.id) }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label class="inline-label">Meine Stimme in dieser Mappe
+        <select name="stimme" onchange="this.form.submit()">
+          <option value="">{{ 'wie vorgesehen: ' ~ m.zugewiesen if m.zugewiesen else 'wie vorgesehen' }}</option>
+          {% for o in e.optionen %}<option {{ 'selected' if o == m.eigene }}>{{ o }}</option>{% endfor %}
+        </select>
+      </label>
+      <noscript><button>Übernehmen</button></noscript>
+      {% if m.eigene %}<span class="etikett gelb" title="Du hast deine Stimme selbst geändert (z.B. mit jemandem getauscht)">getauscht</span>{% endif %}
+    </form>
+    {% endif %}
+    {% if e.kollegen %}
+    <div class="register">
+      <span class="hinweis">Mein Register – jemand fehlt? Seine Stimmen mit einem Klick:</span>
+      {% for k in e.kollegen %}
+        <a class="knopf" href="{{ url_for('einspringen', mid=m.id, uid=k.id) }}">Für {{ k.name }} spielen{% if k.stimme %} <small>({{ k.stimme }})</small>{% endif %}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
   <ol class="mappenliste">
-  {% for st, kandidaten, gewaehlt in stuecke %}
+  {% for st, kandidaten, gewaehlt in e.stuecke %}
     <li id="st{{ st.id }}">
       <div><b>{{ st.titel }}</b> <small>{{ st.komponist }}{% if st.arrangeur %} · arr. {{ st.arrangeur }}{% endif %}</small></div>
       <div class="aktionen">
@@ -28,7 +64,7 @@
             <input type="hidden" name="csrf" value="{{ csrf_token() }}">
             <input type="hidden" name="stueck_id" value="{{ st.id }}">
             <select name="stimme_id" onchange="this.form.submit()" aria-label="Stimme wählen">
-              {% for k in kandidaten %}<option value="{{ k.id }}" {{ 'selected' if k.id == gewaehlt.id }}>{{ k.stimme }}</option>{% endfor %}
+              {% for k in kandidaten %}{% set wer = e.wer.get((st.id, k.id)) %}<option value="{{ k.id }}" {{ 'selected' if k.id == gewaehlt.id }}>{{ k.stimme }}{% if wer %} ({{ wer|join(', ') }}){% endif %}</option>{% endfor %}
             </select>
             <noscript><button>Wählen</button></noscript>
           </form>

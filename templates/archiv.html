@@ -6,6 +6,7 @@
   <div class="knoepfe">
     <a class="knopf primaer" href="{{ url_for('einlesen') }}">+ Noten einlesen</a>
     <a class="knopf" href="{{ url_for('export_csv') }}">Export (CSV)</a>
+    <a class="knopf" href="{{ url_for('papierkorb') }}">🗑 Papierkorb{% if papierkorb %} ({{ papierkorb }}){% endif %}</a>
   </div>
 </div>
 <form class="suche">

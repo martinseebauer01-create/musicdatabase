@@ -265,3 +265,14 @@ body.hat-vollbild { overflow: hidden; }
 .musicxml-box h3 small { font-weight: 400; color: #777; font-size: .8rem; }
 .musicxml-formulare { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: end; margin-top: 1rem; }
 .musicxml-formulare label { margin: 0; }
+
+/* Meine Noten: eigene Stimme je Mappe, Register, Offline */
+.mappe-einstellungen { display: flex; flex-wrap: wrap; gap: .6rem 1.5rem; align-items: center; margin: -.2rem 0 .9rem; }
+.inline-label { display: inline-flex; align-items: center; gap: .5rem; margin: 0; font-size: .9rem; }
+.inline-label select { display: inline-block; width: auto; margin: 0; }
+.register { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.register .knopf { padding: .3rem .7rem; font-size: .9rem; }
+.offline-karte .zeile { margin: 0; }
+.offline-karte .hinweis { margin: .4rem 0 0; }
+.papierkorb-eintrag h3 { margin-bottom: .1rem; }
+.papierkorb-eintrag .stimmen-liste { margin: .5rem 0 0; display: flex; flex-wrap: wrap; gap: .3rem; }

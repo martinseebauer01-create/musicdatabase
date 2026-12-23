@@ -37,7 +37,7 @@
         <td class="aktionen">
           <a href="{{ url_for('stimme_bearbeiten', sid=e.id) }}" title="Mit Vorschau bearbeiten">Vorschau</a>
           {% if e.quelldatei %}<a href="{{ url_for('aufteilen', sid=e.id) }}" title="Seitenaufteilung korrigieren">Aufteilen</a>{% endif %}
-          <button name="loeschen" value="{{ e.id }}" class="link gefahr" formnovalidate onclick="return confirm('Diese Datei löschen?')">Löschen</button>
+          <button name="loeschen" value="{{ e.id }}" class="link gefahr" formnovalidate onclick="return confirm('Diese Datei in den Papierkorb legen?')">Löschen</button>
         </td>
       </tr>
       {% if e.id in doppelt %}{% set alt = doppelt[e.id][0] %}

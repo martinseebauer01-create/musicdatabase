@@ -186,7 +186,9 @@ sudo tailscale funnel --bg 5000
 - Beim ersten Mal zeigt Tailscale einen Link, um *Funnel* (und HTTPS) für dein Konto freizuschalten → öffnen, bestätigen,
   Befehl noch einmal ausführen.
 - Die Adresse anzeigen: `tailscale funnel status` → z.B. **`https://notenarchiv.tail1234.ts.net`**
-- Diese Adresse bekommen alle Musikanten (Lesezeichen bzw. „Zum Home-Bildschirm“ am Tablet).
+- Diese Adresse bekommen alle Musikanten (Lesezeichen bzw. „Zum Home-Bildschirm“ / „App installieren“ am Tablet).
+  Nur über diese **https**-Adresse speichern die Geräte die Noten für die **Offline-Ansicht** – über die lokale Adresse
+  `http://192.168…` geht das nicht (Sicherheitsregel der Browser).
 - Die Freigabe bleibt auch nach Neustarts bestehen. Ausschalten: `sudo tailscale funnel reset`.
 
 > 🔐 Mit Funnel ist das Notenarchiv **im Internet erreichbar**. Deshalb: **starke Passwörter**, vor allem für Admin

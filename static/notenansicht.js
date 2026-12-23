@@ -57,7 +57,10 @@ export class Notenansicht {
     this.seiten.append(laden);
     try {
       const lib = await ladePdfjs();
-      const doc = await lib.getDocument({ url }).promise;
+      // selbst laden: so kommt die PDF auch ohne Internet aus dem Gerätespeicher (Service Worker)
+      const antwort = await fetch(url, { credentials: "same-origin" });
+      if (!antwort.ok) throw new Error("PDF nicht erreichbar");
+      const doc = await lib.getDocument({ data: new Uint8Array(await antwort.arrayBuffer()) }).promise;
       if (lauf !== this.lauf) return;
       // Auflösung: scharf auf Tablets, aber sparsam bei vielen Seiten (Speicher)
       const breite = Math.min(doc.numPages > 6 ? 1400 : 2000,

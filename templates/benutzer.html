@@ -14,7 +14,8 @@
   </div>
   <p class="hinweis"><b>Administrator:</b> Benutzer & Rechte plus alles vom Archivar ·
     <b>Archivar:</b> Noten einlesen, bearbeiten, Mappen & Freigaben ·
-    <b>Musikant:</b> sieht nur seine Stimme in freigegebenen Mappen.</p>
+    <b>Musikant:</b> sieht nur seine Stimme in freigegebenen Mappen.<br>
+    Das Startpasswort (und jedes hier neu gesetzte Passwort) muss der Benutzer beim ersten Anmelden durch ein eigenes ersetzen.</p>
 </form>
 
 <div class="tabelle-rahmen">
@@ -23,7 +24,7 @@
   <tbody>
   {% for b in liste %}
     <tr>
-      <td><b>{{ b.benutzername }}</b></td>
+      <td><b>{{ b.benutzername }}</b>{% if b.passwort_aendern %}<br><small class="warnung" title="Muss beim nächsten Anmelden ein eigenes Passwort vergeben">Startpasswort</small>{% endif %}</td>
       <td><input form="b{{ b.id }}" name="name" value="{{ b.name or '' }}"></td>
       <td><select form="b{{ b.id }}" name="rolle">{% for k, v in ROLLEN.items() %}<option value="{{ k }}" {{ 'selected' if k == b.rolle }}>{{ v }}</option>{% endfor %}</select></td>
       <td><input form="b{{ b.id }}" type="checkbox" name="aktiv" value="1" {{ 'checked' if b.aktiv }}></td>

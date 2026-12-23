@@ -33,6 +33,7 @@
             {% for o in z.optionen %}<option {{ 'selected' if o == z.b.standard }}>{{ o }}</option>{% endfor %}
             {% if z.b.standard and z.b.standard not in z.optionen %}<option selected>{{ z.b.standard }}</option>{% endif %}
           </select>
+          {% if z.b.eigene %}<small class="warnung" title="Der Musikant hat seine Stimme in dieser Mappe selbst geändert (z.B. getauscht). Änderst du hier den Standard, gilt wieder deiner.">selbst gewählt: {{ z.b.eigene }}</small>{% endif %}
         </td>
         {% for c in z.zellen %}
         <td class="{{ 'abweichend' if c.eigen }}">
