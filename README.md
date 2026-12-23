@@ -132,6 +132,8 @@ Für gescannte Noten zusätzlich [Tesseract](https://github.com/UB-Mannheim/tess
 
 ## Eigener Server mit Linux (empfohlen für einen alten PC)
 
+➡️ **Ausführliche Schritt-für-Schritt-Anleitung** inkl. Installation von Ubuntu und Fernzugriff: [docs/SERVER-EINRICHTEN.md](docs/SERVER-EINRICHTEN.md)
+
 Für **Ubuntu Server LTS** und **Debian** geschrieben. Ein alter PC mit 2 GB RAM reicht; eine SSD ist empfehlenswert.
 
 **1. Ubuntu Server installieren**
