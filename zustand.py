@@ -164,6 +164,8 @@ def sicherung(daten):
             info = json.load(f)
     except (OSError, ValueError):
         pass
+    if info and info.get("art") == "restic":
+        return _restic_sicherung(info)
     ordner = (info or {}).get("ziel") or SICHERUNG_ORDNER
     dateien = sorted(glob.glob(os.path.join(ordner, "notenarchiv-*.tar.gz")), key=os.path.getmtime)
     if not dateien:
@@ -181,6 +183,33 @@ def sicherung(daten):
                    f"vor {dauer(alter)} ({zeitpunkt(os.path.getmtime(letzte))}) · {groesse(os.path.getsize(letzte))} · "
                    f"{len(dateien)} Sicherung(en), zusammen {groesse(gesamt)}", ampel,
                    hinweis or "Tipp: Einmal im Monat die neueste Sicherung auf einen anderen Datenträger kopieren.")
+
+
+def _restic_sicherung(info):
+    """Sicherung mit restic (nur Änderungen): Zeit, Zahl der Stände und Platz stehen in sicherung.json."""
+    try:
+        zeit = float(info.get("zeit") or 0)
+    except (TypeError, ValueError):
+        zeit = 0
+    alter = time.time() - zeit
+    ampel = "rot" if alter > 4 * 86400 else "gelb" if alter > 36 * 3600 else "gruen"
+    hinweis = "" if ampel == "gruen" else (
+        "Die tägliche Sicherung läuft nicht mehr. Prüfen mit:  systemctl status notenarchiv-sicherung  "
+        "(oft ist die Festplatte voll).")
+    text = f"vor {dauer(alter)} ({zeitpunkt(zeit)}) · {info.get('staende', '?')} Stände"
+    if isinstance(info.get("groesse"), int):
+        text += f", zusammen {groesse(info['groesse'])}"
+    pruef = info.get("pruefung_zeit")
+    if isinstance(pruef, (int, float)):
+        if info.get("pruefung_ok") is False:
+            ampel = "rot"
+            hinweis = ("Die Probe-Prüfung der Sicherung hat Fehler gefunden. Am Server erneut prüfen und "
+                       "Meldung ansehen:  SICHERUNG_PRUEFEN=1 bash ~/notenarchiv/linux/sichern.sh")
+        else:
+            text += f" · geprüft {zeitpunkt(pruef)}"
+    return eintrag("Letzte Sicherung", text, ampel, hinweis or
+                   "Gespeichert wird nur, was sich geändert hat – verschlüsselt. Passwort gut aufbewahren:  "
+                   "cat ~/.config/notenarchiv/sicherung-passwort")
 
 
 def festplatte():

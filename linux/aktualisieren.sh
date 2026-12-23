@@ -20,6 +20,17 @@ fi
 echo "==> Python-Pakete aktualisieren"
 .venv/bin/pip install -q -r requirements.txt
 
+if ! command -v restic >/dev/null; then
+  echo "==> Platzsparende Sicherung einrichten (einmalig: restic)"
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q restic >/dev/null
+  bash linux/sichern.sh
+  echo
+  echo "   WICHTIG: Ohne das Sicherungs-Passwort lassen sich die Sicherungen nicht öffnen."
+  echo "   Einmal anzeigen und z.B. im Passwort-Manager oder auf Papier aufbewahren:"
+  echo "       cat ~/.config/notenarchiv/sicherung-passwort"
+  echo
+fi
+
 if [ ! -x /usr/local/sbin/notenarchiv-festplatte ] && [ -z "${OHNE_FESTPLATTE:-}" ]; then
   echo "==> Festplatten-Prüfung einrichten (einmalig)"
   bash linux/festplatte_einrichten.sh || echo "   übersprungen – später:  bash linux/festplatte_einrichten.sh"

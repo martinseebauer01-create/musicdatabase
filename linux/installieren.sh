@@ -24,10 +24,10 @@ if ! command -v apt-get >/dev/null; then
   exit 1
 fi
 
-schritt "Programme installieren (Python, Texterkennung Deutsch, Git)"
+schritt "Programme installieren (Python, Texterkennung Deutsch, Git, Sicherung)"
 sudo apt-get update -q
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
-  python3 python3-venv python3-pip tesseract-ocr tesseract-ocr-deu git unattended-upgrades
+  python3 python3-venv python3-pip tesseract-ocr tesseract-ocr-deu git restic unattended-upgrades
 
 schritt "Automatische Sicherheitsupdates einschalten"
 sudo tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null <<'EOF'
@@ -98,7 +98,7 @@ ProtectSystem=full
 WantedBy=multi-user.target
 EOF
 
-schritt "Tägliche Sicherung einrichten (03:00 Uhr, die letzten 14 bleiben)"
+schritt "Tägliche Sicherung einrichten (03:00 Uhr, nur Änderungen, 14 Tage / 8 Wochen / 12 Monate)"
 sudo tee /etc/systemd/system/notenarchiv-sicherung.service >/dev/null <<EOF
 [Unit]
 Description=Notenarchiv sichern
@@ -143,6 +143,10 @@ if systemctl is-active -q notenarchiv; then
   echo
   echo "Beim ersten Aufruf legst du den Administrator an."
   echo "Status: systemctl status notenarchiv     Protokoll: journalctl -u notenarchiv -f"
+  echo
+  echo "Die erste Sicherung (heute Nacht um 03:00) erzeugt ein Passwort. Ohne dieses lassen sich die"
+  echo "Sicherungen nicht öffnen – danach einmal anzeigen und gut aufbewahren:"
+  echo "    cat ~/.config/notenarchiv/sicherung-passwort"
 else
   echo "Der Dienst ist nicht gestartet. Fehler anzeigen mit:  journalctl -u notenarchiv -n 50"
   exit 1

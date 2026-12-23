@@ -231,7 +231,9 @@ Als Admin anmelden:
 | Neu starten | `sudo systemctl restart notenarchiv` |
 | Server neu starten / ausschalten | `sudo reboot` / `sudo poweroff` |
 | Sicherung von Hand | `bash notenarchiv/linux/sichern.sh` |
-| Sicherung zurückspielen | `bash notenarchiv/linux/wiederherstellen.sh ~/notenarchiv-sicherungen/<datei>.tar.gz` |
+| Sicherungsstände anzeigen | `bash notenarchiv/linux/wiederherstellen.sh` |
+| Sicherung zurückspielen (neuester Stand / bestimmter Stand) | `bash notenarchiv/linux/wiederherstellen.sh latest` / `… <Stand-ID>` |
+| Sicherungs-Passwort anzeigen (gut aufbewahren!) | `cat ~/.config/notenarchiv/sicherung-passwort` |
 | Festplatten-Prüfung einrichten (einmalig, macht `aktualisieren.sh` sonst selbst) | `bash notenarchiv/linux/festplatte_einrichten.sh` |
 
 **Auf einen Blick:** Im Notenarchiv zeigt der Reiter **Server** (nur Administrator) Speicherplatz, letzte Sicherung,
@@ -240,13 +242,24 @@ eine Warnung oben auf jeder Seite. Die Festplatten-Gesundheit prüft ein kleines
 (`/usr/local/sbin/notenarchiv-festplatte`, Ergebnis in `/var/lib/notenarchiv/festplatte.json`) – die App selbst
 bekommt dafür keine Root-Rechte.
 
-**Sicherungen auf deinen PC holen** (z.B. einmal im Monat, in PowerShell am Windows-PC):
+**Wie gesichert wird:** Jede Nacht um 03:00 mit *restic* nach `~/notenarchiv-sicherungen/restic`. Gespeichert wird
+nur, was sich seit dem letzten Mal geändert hat, verschlüsselt. Es bleiben die Stände der letzten 14 Tage, 8 Wochen
+und 12 Monate, und alle zusammen brauchen kaum mehr Platz als eine einzige Kopie des Archivs. Sonntags wird ein Teil
+der Sicherung probehalber gelesen; Fehler zeigt der Reiter **Server** rot an.
+
+> ⚠️ **Das Sicherungs-Passwort** (`cat ~/.config/notenarchiv/sicherung-passwort`) einmal anzeigen und außerhalb des
+> Servers aufbewahren (Passwort-Manager oder Papier im Notenarchiv-Schrank). Ohne Passwort lassen sich die Sicherungen
+> nicht öffnen – auch nicht nach einem Plattendefekt.
+
+Die Sicherung liegt auf derselben Platte wie das Archiv. Sie schützt vor versehentlichem Löschen und kaputten Daten,
+nicht aber vor einem Plattendefekt, Diebstahl oder Brand – dafür regelmäßig zusätzlich auf eine externe Platte sichern.
+
+Bis dahin kannst du die Sicherung auf deinen Windows-PC holen (in PowerShell). Öffnen lässt sie sich dort mit
+restic für Windows und dem Passwort:
 
 ```powershell
-scp -r archiv@notenarchiv:~/notenarchiv-sicherungen C:\Notenarchiv-Sicherungen
+scp -r archiv@notenarchiv:~/notenarchiv-sicherungen/restic C:\Notenarchiv-Sicherung
 ```
-
-So überlebt das Archiv auch einen Defekt der Server-Festplatte.
 
 ## 11. Wenn etwas nicht geht
 
