@@ -394,11 +394,11 @@ table.zustand small { color: var(--grau); }
   .schnell-treffer { width: 100%; }
 }
 /* Tablet: Stimme, Vertretung und Suche immer in einer Zeile; der Hinweis zur Stimme steht dann im Tooltip */
-@media (min-width: 641px) and (max-width: 1100px) {
-  .mappe-modus .leiste-zeile:has([data-wahl]) { flex-wrap: nowrap; }
-  .mappe-modus .leiste-zeile:has([data-wahl]) [data-wahl-info] { display: none; }
-  .mappe-modus .leiste-zeile:has([data-wahl]) > .inline-label { flex: 0 1 auto; min-width: 0; }
-  .mappe-modus .leiste-zeile:has([data-wahl]) select { min-width: 7rem; max-width: 14rem; flex: 1 1 auto; }
+@media (min-width: 641px) {
+  .mappe-modus .auswahl-zeile { flex-wrap: nowrap; }
+  .mappe-modus .auswahl-zeile [data-wahl-info] { display: none; }
+  .mappe-modus .auswahl-zeile > .inline-label { flex: 0 1 auto; min-width: 0; }
+  .mappe-modus .auswahl-zeile select { min-width: 7rem; max-width: 14rem; flex: 1 1 auto; }
   .schnellsuche { flex: 1 1 10rem; min-width: 8rem; }
   .schnell-treffer { left: auto; right: 0; }
 }
