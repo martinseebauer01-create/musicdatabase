@@ -166,6 +166,28 @@ def instrument_familie(stimme):
     return ""
 
 
+def _stimme_merkmale(stimme):
+    """'1. Klarinette in B (Melodie)' -> ('Klarinette', '1.', 'B', 'melodie'); leere Teile = nicht angegeben."""
+    m = STIMME_RE.search(stimme or "")
+    if not m:
+        return None
+    ton = m.group("ton1") or m.group("ton2") or ""
+    return (instrument_familie(stimme), _ordnungszahl(m.group("pre")) or _ordnungszahl(m.group("post")),
+            _TONART.get(ton, ton), (m.group("zusatz") or "").strip().casefold())
+
+
+def gleiche_stimme(a, b):
+    """True, wenn a und b dieselbe Stimme meinen können – auch wenn eine Angabe fehlt
+    ('1. Klarinette in B' / '1. Klarinette' / 'Klarinette in B'), aber nicht bei Widerspruch
+    ('1. Posaune in C' / '1. Posaune in B', '1. Klarinette' / '2. Klarinette')."""
+    if stimme_schluessel(a) == stimme_schluessel(b):
+        return True
+    ma, mb = _stimme_merkmale(a), _stimme_merkmale(b)
+    if not ma or not mb or not ma[0] or ma[0] != mb[0]:
+        return False
+    return all(not x or not y or x == y for x, y in zip(ma[1:], mb[1:]))
+
+
 def stimmen_sortierschluessel(stimme):
     """Sortierung: Partiturordnung der Instrumente, dann 1., 2., 3. …, dann Tonart/Zusatz."""
     familie = instrument_familie(stimme)
@@ -459,7 +481,12 @@ def analysiere_sammel_pdf(pfad, dateiname=""):
             for nr, seite in enumerate(reader.pages, 1):
                 zeilen, breite, hoehe, unten, art = _seite_lesen(seite)
                 s = _stimmen_beginn(zeilen, hoehe, unten) if zeilen else ""
-                if s and (not teile or stimme_schluessel(s) != stimme_schluessel(teile[-1]["stimme"])):
+                if s and teile and teile[-1]["stimme"] and gleiche_stimme(s, teile[-1]["stimme"]):
+                    # Folgeseite derselben Stimme (oft kürzer beschriftet: "1. Klarinette" statt "… in B")
+                    teile[-1]["bis"] = nr
+                    if len(s) > len(teile[-1]["stimme"]):
+                        teile[-1]["stimme"] = s          # die ausführlichere Bezeichnung behalten
+                elif s and (not teile or stimme_schluessel(s) != stimme_schluessel(teile[-1]["stimme"])):
                     teile.append({"stimme": s, "von": nr, "bis": nr})
                     # fehlende Kopfdaten (z.B. bei Deckblatt) vom Stimmenanfang ergänzen
                     if not (info["komponist"] and info["arrangeur"] and info["quelle"] in ("pdf", "ocr")):
@@ -477,7 +504,7 @@ def analysiere_sammel_pdf(pfad, dateiname=""):
     if len(teile) <= 1:
         return info, [{"stimme": info["stimme"], "von": 1, "bis": max(info["seiten"], 1)}]
     if not teile[0]["stimme"] and teile[0]["von"] == 1:
-        teile[0]["stimme"] = "" if stimme_schluessel(info["stimme"]) == stimme_schluessel(teile[1]["stimme"]) else info["stimme"]
+        teile[0]["stimme"] = "" if gleiche_stimme(info["stimme"], teile[1]["stimme"]) else info["stimme"]
     return info, teile
 
 
