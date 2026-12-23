@@ -25,7 +25,7 @@ _INSTRUMENTE = [
     r"(?:Quer)?fl[öo]te", r"Flute", r"Oboe", r"Englischhorn", r"Fagott", r"Bassoon",
     r"(?:Sopran|Alt|Tenor|Bariton|Baritone|Alto)[- ]?Sax(?:ophon(?:e)?|\.)?", r"Saxophon(?:e)?",
     r"Fl(?:ü|ue|u|ii|i)gelhorn", r"Trompete", r"Trumpet", r"Kornett", r"Cornet",
-    r"Tenorhorn", r"Bariton(?:e)?", r"Euphonium", r"Waldhorn", r"Horn", r"H[öo]rner",
+    r"Tenorhorn", r"Bariton(?:e|horn)?", r"Euphonium", r"Waldhorn", r"Horn", r"H[öo]rner",
     r"Bassposaune", r"Posaune", r"(?:Bass )?Trombone", r"Tuba", r"Tuben",
     r"Kontrabass", r"E-Bass", r"Bass",
     r"Schlagzeug", r"Schlagwerk", r"Kleine Trommel", r"Gro(?:ß|ss)e Trommel", r"Becken",
@@ -44,9 +44,10 @@ _PRE = (
     r"|(?i:1st|2nd|3rd|4th|erste|zweite|dritte|vierte)\s+"
     r")?"
 )
-_TON = r"(?:\s*\(?\s*(?:in\s+)?(?P<{n}>Bb|B♭|Eb|E♭|Ab|Es|As|B|F|C|D|G|E)\s*\)?(?![\wäöü]))?"
+_TON = r"(?:\s*\(?\s*(?:(?i:in)\s+)?(?P<{n}>Bb|B♭|Eb|E♭|Ab|Es|ES|As|AS|B|F|C|D|G|E)\s*\)?(?![\wäöü]))?"
 _POST = r"(?:\s*(?P<post>[1-4](?:\s*[+/&]\s*[1-4])?|I{1,3}|IV)(?![\wäöü.]))?"
-_INSTR = r"(?P<instr>(?i:" + "|".join(_INSTRUMENTE) + r"))(?![a-zäöüß])"
+_EIN_INSTR = r"(?i:" + "|".join(_INSTRUMENTE) + r")(?![a-zäöüß])"
+_INSTR = r"(?P<instr>" + _EIN_INSTR + r"(?:\s*/\s*" + _EIN_INSTR + r")?)"     # auch "Bariton/Euphonium"
 
 _ZUSATZ = r"(?:\s*\((?P<zusatz>[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß .-]{1,24})\))?"   # z.B. "(Melodie)"
 
@@ -56,14 +57,18 @@ STIMME_RE = re.compile(
 
 _ROEMISCH = {"I": "1", "II": "2", "III": "3", "IV": "4"}
 _WORT = {"1st": "1", "2nd": "2", "3rd": "3", "4th": "4", "erste": "1", "zweite": "2", "dritte": "3", "vierte": "4"}
-_TONART = {"Bb": "B", "B♭": "B", "Eb": "Es", "E♭": "Es", "Ab": "As", "E": "Es"}   # "Alt-Sax 1 E" = in Es
+_TONART = {"Bb": "B", "B♭": "B", "Eb": "Es", "E♭": "Es", "Ab": "As", "E": "Es", "ES": "Es", "AS": "As"}   # "Alt-Sax 1 E" = in Es
 _SAX = {"sopran": "Sopransaxophon", "alt": "Altsaxophon", "alto": "Altsaxophon", "tenor": "Tenorsaxophon",
         "bariton": "Baritonsaxophon", "baritone": "Baritonsaxophon"}
 
 
 def _instrument_name(roh):
     """Einheitliche Schreibweise: 'Flugelhorn' -> 'Flügelhorn', 'Alt-Sax.' / 'Alto Sax' -> 'Altsaxophon'."""
+    if "/" in roh:
+        return "/".join(_instrument_name(t) for t in roh.split("/"))
     instr = re.sub(r"(?i)fl(?:ü|ue|u|ii|i)gelhorn", "Flügelhorn", roh.strip())
+    if instr.isupper() and len(instr) > 3:          # "BARITON" -> "Bariton"
+        instr = instr.capitalize()
     sax = re.fullmatch(r"(?i)(sopran|alto|alt|tenor|baritone|bariton)[- ]?sax(?:ophon(?:e)?)?\.?", instr)
     if sax:
         return _SAX[sax.group(1).lower()]
@@ -172,7 +177,7 @@ FAMILIEN = [
     ("Trompete", r"trompete|trumpet"),
     ("Horn", r"waldhorn|horn|h[öo]rner"),
     ("Tenorhorn", r"tenorhorn"),
-    ("Bariton", r"bariton(?:e)?|euphonium"),
+    ("Bariton", r"bariton(?:e|horn)?|euphonium"),
     ("Posaune", r"posaune|trombone"),
     ("Bassposaune", r"bass[- ]?posaune|bass trombone"),
     ("Tuba", r"tuba|tuben|bass"),
@@ -197,7 +202,7 @@ def instrument_familie(stimme):
     m = STIMME_RE.search(stimme or "")
     if not m:
         return ""
-    instr = re.sub(r"(?i)fl(?:ü|ue|u|ii|i)gelhorn", "flügelhorn", m.group("instr").strip()).rstrip(".")
+    instr = re.sub(r"(?i)fl(?:ü|ue|u|ii|i)gelhorn", "flügelhorn", m.group("instr").split("/")[0].strip()).rstrip(".")
     for _, name, muster in _FAMILIEN_RE:
         if muster.fullmatch(instr):
             return name
