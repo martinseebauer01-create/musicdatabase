@@ -234,3 +234,17 @@ export function wachHalten() {
   holen();
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") holen(); });
 }
+
+// Handschriftliche Notizen: Strich in Seitenkoordinaten (0…10000) auf eine Zeichenfläche malen
+export function strichZeichnen(ctx, s, w, h) {
+  const p = s.p;
+  if (!p || p.length < 2) return;
+  ctx.strokeStyle = s.f;
+  ctx.lineWidth = Math.max(1, s.b / 1000 * w);
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(p[0] / 10000 * w, p[1] / 10000 * h);
+  if (p.length === 2) ctx.lineTo(p[0] / 10000 * w + .1, p[1] / 10000 * h);
+  for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i] / 10000 * w, p[i + 1] / 10000 * h);
+  ctx.stroke();
+}

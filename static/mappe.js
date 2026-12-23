@@ -1,7 +1,7 @@
 // Meine Noten: Mappe auswählen und darin blättern wie in einer echten Notenmappe.
 // Grundlage ist immer der Stand auf dem Gerät (offline.js); ist der Server erreichbar, wird im
 // Hintergrund abgeglichen – online und offline sieht die Ansicht gleich aus.
-import { Notenansicht, wachHalten } from "/static/notenansicht.js";
+import { Notenansicht, wachHalten, strichZeichnen } from "/static/notenansicht.js";
 import { gespeicherteDaten, abgleichen, standText, moeglich, abmeldenVorbereiten, datenAendern, csrf,
   ausstehendeNotizen, notizSpeichern, notizenHochladen } from "/static/offline.js";
 
@@ -322,19 +322,6 @@ function ebeneAnlegen(rahmen, canvas, nr) {
   ebenen.set(nr, ebene);
   zeichneEbene(ebene);
   stiftAnmelden(ebene);
-}
-
-function strichZeichnen(ctx, s, w, h) {
-  const p = s.p;
-  if (!p || p.length < 2) return;
-  ctx.strokeStyle = s.f;
-  ctx.lineWidth = Math.max(1, s.b / 1000 * w);
-  ctx.lineCap = ctx.lineJoin = "round";
-  ctx.beginPath();
-  ctx.moveTo(p[0] / 10000 * w, p[1] / 10000 * h);
-  if (p.length === 2) ctx.lineTo(p[0] / 10000 * w + .1, p[1] / 10000 * h);
-  for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i] / 10000 * w, p[i + 1] / 10000 * h);
-  ctx.stroke();
 }
 
 function zeichneEbene(ebene) {

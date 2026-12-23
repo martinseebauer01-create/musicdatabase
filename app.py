@@ -138,6 +138,9 @@ CREATE TABLE IF NOT EXISTS mappe_freigaben(
   mappe_id INTEGER NOT NULL REFERENCES mappen(id) ON DELETE CASCADE,
   benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
   PRIMARY KEY(mappe_id, benutzer_id));
+CREATE TABLE IF NOT EXISTS auftritt_vertretung(
+  benutzer_id INTEGER PRIMARY KEY REFERENCES benutzer(id) ON DELETE CASCADE,
+  fuer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS notizen(
   benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
   stimme_id INTEGER NOT NULL REFERENCES stimmen(id) ON DELETE CASCADE,
@@ -339,7 +342,7 @@ def _vorab():
         return redirect(url_for("einrichten"))
     if (current_user.is_authenticated and current_user.passwort_aendern
             and request.endpoint not in ("passwort", "abmelden")):
-        if request.endpoint in ("auftritt_status", "offline_daten", "notiz_speichern"):
+        if request.endpoint in ("auftritt_status", "offline_daten", "notiz_speichern", "auftritt_vertreten"):
             abort(403)
         flash("Bitte vergib zuerst ein eigenes Passwort.", "fehler")
         return redirect(url_for("passwort"))
@@ -2097,6 +2100,7 @@ def stimme_waehlen():
     db().execute("""INSERT OR REPLACE INTO stimmen_wahl(benutzer_id, stueck_id, stimme_id, stimme_name, gewaehlt)
                     VALUES(?,?,?,?,CURRENT_TIMESTAMP)""", (current_user.id, stid, sid, gewaehlt["stimme"]))
     db().commit()
+    lage_vergessen()
     if request.form.get("zurueck") == "auftritt":
         return redirect(url_for("auftritt"))
     if request.form.get("zurueck") == "json":
@@ -2119,6 +2123,7 @@ def auftritt():
         stid = request.form.get("stueck_id", type=int)
         if aktion == "beenden":
             db().execute("UPDATE auftritt SET aktiv=0, version=version+1, geaendert=CURRENT_TIMESTAMP WHERE id=1")
+            db().execute("DELETE FROM auftritt_vertretung")      # Vertretungen gelten nur für diesen Auftritt
         else:
             liste = [st["id"] for st in mappe_stuecke(mid)] if mid else []
             if aktion in ("weiter", "zurueck") and a["stueck_id"] in liste:
@@ -2130,35 +2135,144 @@ def auftritt():
         db().commit()
         return redirect(url_for("auftritt", mappe=mid) if mid else url_for("auftritt"))
 
-    daten = auftritt_daten()
     if current_user.sieht_alle_stimmen:
         a = auftritt_stand()
         alle_mappen = alle("SELECT * FROM mappen ORDER BY name COLLATE NOCASE")
         mid = request.args.get("mappe", type=int) or (a["mappe_id"] if a else None) or \
             (alle_mappen[0]["id"] if alle_mappen else None)
+        daten = auftritt_daten(mid)
         return render_template("auftritt_steuerung.html", a=a, mappen=alle_mappen, mid=mid,
                                stuecke=mappe_stuecke(mid) if mid else [], daten=daten)
-    return render_template("auftritt.html", daten=daten)
+    if current_user.rolle == "musikant":
+        anwesend_melden(current_user.id)
+    return render_template("auftritt.html", daten=auftritt_daten())
 
 
-def auftritt_daten():
-    """Alles, was die Auftritt-Seite zum Anzeigen braucht – für Musikanten ihre Stimme,
-    für Kapellmeister/Archivar die Partitur (und alle Stimmen zum Umschalten)."""
+# ---- Wer ist da? Jede geöffnete Seite eines Musikanten fragt alle paar Sekunden den Auftritt ab;
+# wer sich in der letzten Minute gemeldet hat, gilt als anwesend.
+ANWESEND = {}
+ANWESEND_SEKUNDEN = 60
+LAGE_CACHE = {}
+LAGE_SPERRE = threading.Lock()
+
+
+def anwesend_melden(uid):
+    neu = not ist_anwesend(uid)
+    ANWESEND[uid] = time.time()
+    if neu:                       # jemand ist (wieder) da: Besetzung neu berechnen
+        lage_vergessen()
+
+
+def ist_anwesend(uid):
+    return time.time() - ANWESEND.get(uid, 0) < ANWESEND_SEKUNDEN
+
+
+def auftritt_vertretung_von(uid, mappe_id):
+    """Für wen spielt uid in diesem Auftritt? (nur Register-Kollegen derselben Mappe)"""
+    r = eins("SELECT fuer_id FROM auftritt_vertretung WHERE benutzer_id=?", uid)
+    if not r or not mappe_id:
+        return None
+    return next((k for k in register_kollegen(uid, mappe_id) if k["id"] == r["fuer_id"]), None)
+
+
+def auftritt_stimme(uid, stueck_id, mappe_id, tags=None):
+    """(kandidaten, gewählt, vertretung) eines Musikanten im Auftritt – in der Vertretung die Stimme des Kollegen."""
+    tags = tags if tags is not None else benutzer_instrumente(uid)
+    kandidaten, gew = musikant_auswahl(uid, stueck_id, tags, mappe_id)
+    fuer = auftritt_vertretung_von(uid, mappe_id)
+    if fuer:
+        _, seine = musikant_auswahl(fuer["id"], stueck_id, benutzer_instrumente(fuer["id"]), mappe_id)
+        treffer = next((k for k in kandidaten if seine and k["id"] == seine["id"]), None)
+        if treffer:
+            gew = treffer
+    return kandidaten, gew, fuer
+
+
+def besetzung_lage(mappe_id, stueck_id):
+    """Wer ist da, und bleibt dadurch eine Stimme unbesetzt? Beispiel: Gabriel (2. Posaune) fehlt, Martin und
+    Maximilian spielen beide die 1. – dann ist die 2. Posaune eine Lücke, und Martin/Maximilian könnten sie übernehmen."""
+    schluessel = (mappe_id, stueck_id)
+    with LAGE_SPERRE:
+        alt = LAGE_CACHE.get(schluessel)
+        if alt and time.time() - alt[0] < 4:
+            return alt[1]
+    leute = mappe_musikanten(mappe_id)
+    soll, ist, info = {}, {}, {}
+    for b in leute:
+        tags = benutzer_instrumente(b["id"])
+        name = b["name"] or b["benutzername"]
+        _, eigen = musikant_auswahl(b["id"], stueck_id, tags, mappe_id)
+        da = ist_anwesend(b["id"])
+        info[b["id"]] = {"id": b["id"], "name": name, "da": da, "tags": tags, "stimme": None}
+        if eigen:
+            soll.setdefault(eigen["id"], {"stimme": eigen["stimme"], "leute": []})["leute"].append(info[b["id"]])
+        if da:
+            _, gew, fuer = auftritt_stimme(b["id"], stueck_id, mappe_id, tags)
+            if gew:
+                info[b["id"]].update(stimme=gew["stimme"], fuer=fuer["name"] if fuer else None)
+                ist.setdefault(gew["id"], {"stimme": gew["stimme"], "leute": []})["leute"].append(info[b["id"]])
+    luecken = []
+    for sid, s in soll.items():
+        if sid in ist:
+            continue
+        helfer = [p for i in ist.values() if len(i["leute"]) > 1 for p in i["leute"]
+                  if familie(s["stimme"]) in p["tags"] and not p.get("fuer")]
+        luecken.append({"stimme_id": sid, "stimme": s["stimme"],
+                        "fehlt": [{"id": p["id"], "name": p["name"]} for p in s["leute"]],
+                        "helfer": [{"id": p["id"], "name": p["name"], "stimme": p["stimme"]} for p in helfer]})
+    lage = {"anwesend": sorted((p for p in info.values() if p["da"]), key=lambda p: alphabetisch(p["name"])),
+            "fehlen": sorted((p for p in info.values() if not p["da"]), key=lambda p: alphabetisch(p["name"])),
+            "luecken": sorted(luecken, key=lambda l: stimme_schluessel(l["stimme"]))}
+    for p in info.values():
+        p.pop("tags", None)
+    with LAGE_SPERRE:
+        LAGE_CACHE[schluessel] = (time.time(), lage)
+    return lage
+
+
+def lage_vergessen():
+    with LAGE_SPERRE:
+        LAGE_CACHE.clear()
+
+
+def auftritt_daten(mappe_id=None):
+    """Alles, was die Auftritt-Seite zum Anzeigen braucht – für Musikanten ihre Stimme (oder die des Kollegen,
+    den sie vertreten) samt eigener Notizen, für Kapellmeister/Archivar die Partitur und die Anwesenheit."""
     a = auftritt_stand()
     d = {"aktiv": bool(a), "version": eins("SELECT version FROM auftritt WHERE id=1")["version"],
          "stueck_id": None, "titel": None, "pdf": None, "gewaehlt": None, "kandidaten": [],
-         "steuern": current_user.sieht_alle_stimmen}
+         "steuern": current_user.sieht_alle_stimmen, "notizen": {}, "fremde_notizen": {},
+         "vertretung": None, "kollegen": [], "vorschlag": None, "lage": None}
     if not a:
+        if current_user.sieht_alle_stimmen and mappe_id:
+            d["lage"] = besetzung_lage(mappe_id, None)
         return d
     d.update(stueck_id=a["stueck_id"], titel=a["titel"])
+    frei = False
     if current_user.sieht_alle_stimmen:
         kandidaten = sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", a["stueck_id"]))
         gewaehlt = next((k for k in kandidaten if ist_partitur(k["stimme"])), kandidaten[0] if kandidaten else None)
+        if a["mappe_id"]:
+            d["lage"] = besetzung_lage(a["mappe_id"], a["stueck_id"])
     else:
         frei = bool(a["mappe_id"] and eins("SELECT 1 FROM mappe_freigaben WHERE mappe_id=? AND benutzer_id=?",
                                            a["mappe_id"], current_user.id))
-        kandidaten, gewaehlt = musikant_auswahl(current_user.id, a["stueck_id"],
-                                                mappe_id=a["mappe_id"] if frei else None)
+        kandidaten, gewaehlt, fuer = auftritt_stimme(current_user.id, a["stueck_id"], a["mappe_id"] if frei else None)
+        if frei:
+            d["kollegen"] = [{"id": k["id"], "name": k["name"], "stimme": k["stimme"]}
+                             for k in register_kollegen(current_user.id, a["mappe_id"])]
+            d["vertretung"] = {"id": fuer["id"], "name": fuer["name"]} if fuer else None
+            if not fuer:       # fehlt jemand, dessen Stimme niemand spielt, und ich spiele doppelt? -> Vorschlag
+                for l in besetzung_lage(a["mappe_id"], a["stueck_id"])["luecken"]:
+                    if any(h["id"] == current_user.id for h in l["helfer"]):
+                        kollege = next((f for f in l["fehlt"] if f["id"] in {k["id"] for k in d["kollegen"]}), None)
+                        if kollege:
+                            d["vorschlag"] = {"fuer": kollege["id"], "name": kollege["name"], "stimme": l["stimme"]}
+                            break
+        if gewaehlt:
+            d["notizen"] = notizen_laden(current_user.id, {gewaehlt["id"]}).get(str(gewaehlt["id"]), {})
+            if fuer:
+                d["fremde_notizen"] = notizen_laden(fuer["id"], {gewaehlt["id"]}).get(str(gewaehlt["id"]), {})
     wer = {}
     if not current_user.sieht_alle_stimmen and frei:
         wer = wer_spielt(register_kollegen(current_user.id, a["mappe_id"]), a["mappe_id"], [a["stueck_id"]])
@@ -2172,10 +2286,29 @@ def auftritt_daten():
     return d
 
 
+@app.route("/auftritt/vertretung", methods=["POST"])
+@login_required
+def auftritt_vertreten():
+    """Musikant spielt in diesem Auftritt für einen fehlenden Kollegen aus seinem Register (leer = für sich selbst)."""
+    a = auftritt_stand()
+    fuer = request.form.get("fuer", type=int)
+    if fuer:
+        if not a or not a["mappe_id"] or not any(k["id"] == fuer for k in register_kollegen(current_user.id, a["mappe_id"])):
+            abort(403)
+        db().execute("INSERT OR REPLACE INTO auftritt_vertretung(benutzer_id, fuer_id) VALUES(?,?)", (current_user.id, fuer))
+    else:
+        db().execute("DELETE FROM auftritt_vertretung WHERE benutzer_id=?", (current_user.id,))
+    db().commit()
+    lage_vergessen()
+    return jsonify(auftritt_daten())
+
+
 @app.route("/auftritt/stand")
 @login_required
 def auftritt_status():
-    return jsonify(auftritt_daten())
+    if current_user.rolle == "musikant":
+        anwesend_melden(current_user.id)
+    return jsonify(auftritt_daten(request.args.get("mappe", type=int)))
 
 
 @app.errorhandler(403)

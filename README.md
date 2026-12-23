@@ -39,6 +39,14 @@ Anmelden ein eigenes Passwort vergeben, bevor er etwas anderes öffnen kann. In 
 **Auftritt:** Der Kapellmeister (oder Archivar) wählt im Reiter „Auftritt“ eine Mappe und tippt bei einem Stück auf
 **▶ spielen** bzw. „nächstes ▶“. Alle angemeldeten Musikanten springen innerhalb weniger Sekunden auf ihre Stimme
 dieses Stücks – egal auf welcher Seite sie gerade sind. „Auftritt beenden“ beendet das.
+
+**Wer ist da? (Auftritt)** Neben den Noten sieht der Kapellmeister, welche Musikanten der Mappe da sind (wer das
+Notenarchiv in der letzten Minute offen hatte), wer fehlt und wer für wen spielt. Bleibt dadurch eine Stimme unbesetzt,
+erscheint ein Hinweis, z. B. „2. Posaune ist unbesetzt (Gabriel fehlt) – Martin und Maximilian spielen doppelt“.
+Martin und Maximilian bekommen dann im Auftritt den Vorschlag „Gabriel ist nicht da … Spiel doch Gabriels Stimme!“ –
+ein Tipp auf *Übernehmen* genügt; sobald einer übernimmt, verschwindet der Vorschlag beim anderen. Über das Auswahlmenü
+in der Leiste kann jeder Musikant auch selbst „für Gabriel“ spielen. Vertretungen gelten nur bis „Auftritt beenden“.
+Die eigenen handschriftlichen Notizen erscheinen auch im Auftritt (in der Vertretung die des Kollegen blass dazu).
 Die Noten werden mit [PDF.js](https://mozilla.github.io/pdf.js/) direkt gezeichnet (funktioniert auch auf Tablets,
 die eingebettete PDFs nicht anzeigen; wird beim Öffnen von jsDelivr geladen). **⛶ Vollbild** zeigt nur die Noten in voller
 Bildschirmbreite (höhere Seiten scrollen nach unten); bei mehrseitigen Stücken nach links/rechts wischen.

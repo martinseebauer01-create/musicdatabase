@@ -1,10 +1,14 @@
-{# Notenansicht für den Auftritt: Noten mit PDF.js, Vollbild, Stimmenwahl; wechselt das Stück ohne Neuladen. #}
+{# Notenansicht für den Auftritt: Noten mit PDF.js, Vollbild, Stimmenwahl, Vertretung und eigene Notizen;
+   wechselt das Stück ohne Neuladen. #}
 <div id="noten" class="notenansicht">
   <div class="noten-leiste">
     <h2 class="noten-titel"><span class="live-etikett" data-live>●</span> <span data-titel></span></h2>
     <div class="knoepfe">
       <select data-wahl aria-label="Stimme wählen" hidden></select>
       <span class="etikett" data-einzel hidden></span>
+      {% if not daten.steuern %}
+      <select data-vertretung aria-label="Für wen spielst du?" hidden></select>
+      {% endif %}
       {% if daten.steuern %}
       <button type="button" data-steuern="zurueck" class="nur-vollbild" title="vorheriges Stück">◀ Stück</button>
       <button type="button" data-steuern="weiter" class="primaer nur-vollbild" title="nächstes Stück">Stück ▶</button>
@@ -15,25 +19,107 @@
       <button type="button" data-vollbild-aus class="nur-vollbild">✕ Vollbild beenden</button>
     </div>
   </div>
+  <div class="vorschlag" data-vorschlag hidden>
+    <span data-vorschlag-text></span>
+    <button type="button" class="primaer" data-vorschlag-ja>Übernehmen</button>
+    <button type="button" data-vorschlag-nein>Nein danke</button>
+  </div>
   <div class="karte leer" data-leer hidden></div>
   <div class="noten-seiten" aria-live="polite"></div>
   <button type="button" class="vollbild-zu" data-vollbild-aus title="Vollbild beenden" aria-label="Vollbild beenden">✕</button>
 </div>
 <p class="hinweis ohne-vollbild">Im <b>Vollbild</b> siehst du nur die Noten: rechts tippen = weiterblättern, links = zurück,
-  Mitte = Leiste ein-/ausblenden. Blätterpedale (Pfeiltasten) funktionieren auch. Wechselt das Stück, erscheint es automatisch.</p>
+  Mitte = Leiste ein-/ausblenden. Blätterpedale (Pfeiltasten) funktionieren auch. Wechselt das Stück, erscheint es automatisch.
+  {% if not daten.steuern %}Deine handschriftlichen Notizen aus „Meine Noten“ werden mit angezeigt.{% endif %}</p>
 
 <script type="module">
-  import { Notenansicht, wachHalten } from "{{ url_for('static', filename='notenansicht.js') }}";
+  import { Notenansicht, wachHalten, strichZeichnen } from "{{ url_for('static', filename='notenansicht.js') }}";
+  import { ausstehendeNotizen } from "{{ url_for('static', filename='offline.js') }}";
   const el = document.getElementById("noten");
-  const ansicht = new Notenansicht(el);
+  const ebenen = [];                 // Notiz-Ebenen der angezeigten Seiten
+  const ansicht = new Notenansicht(el, { seiteFertig: (rahmen, canvas, nr) => {
+    if (!stand || stand.steuern) return;
+    const ink = document.createElement("canvas");
+    ink.className = "notiz-ebene";
+    ink.width = Math.round(canvas.width / 2); ink.height = Math.round(canvas.height / 2);
+    rahmen.append(ink);
+    const e = { ink, nr, sid: stand.gewaehlt };
+    ebenen.push(e);
+    notizenZeichnen(e);
+  } });
   const $ = s => el.querySelector(s);
   const CSRF = {{ csrf_token()|tojson }};
-  const STAND = {{ url_for('auftritt_status')|tojson }};
+  const STAND = {{ url_for('auftritt_status')|tojson }}{% if daten.steuern and mid %} + "?mappe={{ mid }}"{% endif %};
   let stand = null;
   const START = {{ daten.version|tojson }};
+  const abgelehnt = new Set(JSON.parse(sessionStorage.getItem("notenarchiv-vorschlag-nein") || "[]"));
+
   // Kapellmeister: die Stückliste links neu laden, wenn sich außerhalb des Vollbilds etwas geändert hat
   function listeAktualisieren() {
     if ({{ daten.steuern|tojson }} && !ansicht.istVollbild && stand && stand.version !== START) location.reload();
+  }
+
+  function notizenZeichnen(e) {
+    const ctx = e.ink.getContext("2d");
+    ctx.clearRect(0, 0, e.ink.width, e.ink.height);
+    if (!stand || e.sid !== stand.gewaehlt) return;
+    const offen = ausstehendeNotizen()[`${e.sid}:${e.nr}`];        // noch nicht hochgeladen? dann die vom Gerät
+    const eigene = offen ? offen.striche : (stand.notizen[e.nr] || {}).striche || [];
+    ctx.globalAlpha = .55;
+    ((stand.fremde_notizen[e.nr] || {}).striche || []).forEach(s => strichZeichnen(ctx, s, e.ink.width, e.ink.height));
+    ctx.globalAlpha = 1;
+    eigene.forEach(s => strichZeichnen(ctx, s, e.ink.width, e.ink.height));
+  }
+
+  function nebenbei(neu) {
+    // Vertretung (Auswahlmenü) und Vorschlag „spiel doch Gabriels Stimme“
+    const v = $("[data-vertretung]");
+    if (v) {
+      v.replaceChildren(new Option("– ich spiele für mich –", ""),
+        ...neu.kollegen.map(k => new Option(`für ${k.name}` + (k.stimme ? ` (${k.stimme})` : ""), k.id, false,
+                                            neu.vertretung && neu.vertretung.id === k.id)));
+      v.hidden = !neu.aktiv || !neu.kollegen.length;
+      el.classList.toggle("vertretung", !!neu.vertretung);
+    }
+    const vs = neu.vorschlag, box = $("[data-vorschlag]");
+    const schluessel = vs ? `${neu.stueck_id}:${vs.fuer}` : "";
+    box.hidden = !vs || abgelehnt.has(schluessel);
+    if (vs) {
+      $("[data-vorschlag-text]").textContent =
+        `${vs.name} ist nicht da, und niemand spielt die ${vs.stimme}. Spiel doch ${vs.name}s Stimme!`;
+      box.dataset.fuer = vs.fuer; box.dataset.schluessel = schluessel;
+    }
+    lageZeigen(neu.lage);
+  }
+
+  function lageZeigen(lage) {
+    const ziel = document.querySelector("[data-lage]");
+    if (!ziel) return;
+    ziel.hidden = !lage;
+    if (!lage) return;
+    const n = lage.anwesend.length, gesamt = n + lage.fehlen.length;
+    ziel.querySelector("[data-lage-zahl]").textContent = `${n} von ${gesamt} da`;
+    const liste = (wo, leute, leer) => {
+      const z = ziel.querySelector(wo);
+      z.replaceChildren(...leute.map(p => {
+        const li = document.createElement("li");
+        li.textContent = p.name + (p.stimme ? ` – ${p.stimme}` : "") + (p.fuer ? ` (für ${p.fuer})` : "");
+        return li;
+      }));
+      if (!leute.length) { const li = document.createElement("li"); li.className = "hinweis"; li.textContent = leer; z.append(li); }
+    };
+    liste("[data-lage-da]", lage.anwesend, "noch niemand – Musikanten erscheinen, sobald sie das Notenarchiv offen haben");
+    liste("[data-lage-fehlen]", lage.fehlen, "alle da");
+    const h = ziel.querySelector("[data-lage-luecken]");
+    h.replaceChildren(...lage.luecken.map(l => {
+      const d = document.createElement("div");
+      d.className = "meldung gelb";
+      const wer = l.fehlt.map(f => f.name).join(", ");
+      d.textContent = `⚠ ${l.stimme} ist unbesetzt (${wer} fehlt).` + (l.helfer.length
+        ? ` ${l.helfer.map(p => p.name).join(" und ")} spielen doppelt (${[...new Set(l.helfer.map(p => p.stimme))].join(", ")}) – sie bekommen den Vorschlag, die ${l.stimme} zu übernehmen.`
+        : " Niemand im Register spielt doppelt.");
+      return d;
+    }));
   }
 
   function anzeigen(neu) {
@@ -56,7 +142,10 @@
     leer.textContent = !neu.aktiv
       ? "Gerade läuft kein Auftritt. Sobald der Kapellmeister ein Stück startet, erscheinen hier automatisch die Noten – lass die Seite einfach offen."
       : "In diesem Stück gibt es keine Stimme für deine Instrumente.";
+    if (neu.pdf !== ansicht.url) ebenen.length = 0;
     ansicht.zeige(neu.pdf);
+    ebenen.forEach(notizenZeichnen);
+    nebenbei(neu);
     if (wechsel && ansicht.istVollbild && neu.aktiv) ansicht.kurzZeigen(4000);
     document.title = (neu.aktiv ? neu.titel : "Auftritt") + " · Notenarchiv";
   }
@@ -66,9 +155,14 @@
       const r = await fetch(STAND, { cache: "no-store" });
       if (r.redirected || !r.ok) return;          // abgemeldet
       const neu = await r.json();
-      if (erzwingen || !stand || neu.version !== stand.version || neu.gewaehlt !== stand.gewaehlt && !neu.steuern) {
+      if (erzwingen || !stand || neu.version !== stand.version || neu.gewaehlt !== stand.gewaehlt && !neu.steuern
+          || JSON.stringify([neu.vertretung, neu.notizen, neu.fremde_notizen]) !==
+             JSON.stringify([stand.vertretung, stand.notizen, stand.fremde_notizen])) {
         anzeigen(neu);
         listeAktualisieren();
+      } else {
+        stand.vorschlag = neu.vorschlag; stand.lage = neu.lage; stand.kollegen = neu.kollegen;
+        nebenbei(stand);
       }
     } catch (e) { /* offline – später erneut */ }
   }
@@ -77,18 +171,33 @@
     const fd = new FormData();
     fd.append("csrf", CSRF);
     Object.entries(felder).forEach(([k, v]) => fd.append(k, v));
-    await fetch(url, { method: "POST", body: fd });
+    return fetch(url, { method: "POST", body: fd });
+  }
+
+  async function vertreten(fuer) {
+    const r = await senden({{ url_for('auftritt_vertreten')|tojson }}, { fuer });
+    if (r.ok) anzeigen(await r.json());
   }
 
   $("[data-wahl]").addEventListener("change", async e => {
     const o = e.target.selectedOptions[0];
-    if (stand.steuern) {                        // Kapellmeister: nur ansehen
+    if (stand.steuern || stand.vertretung) {    // Kapellmeister / Vertretung: nur ansehen
       stand.gewaehlt = +o.value;
+      ebenen.length = 0;
       ansicht.zeige(o.dataset.pdf);
     } else {                                    // Musikant: Wahl speichern
       await senden({{ url_for('stimme_waehlen')|tojson }}, { stueck_id: stand.stueck_id, stimme_id: o.value, zurueck: "auftritt" });
       holen(true);
     }
+  });
+  const v = $("[data-vertretung]");
+  if (v) v.addEventListener("change", () => vertreten(v.value));
+  $("[data-vorschlag-ja]").addEventListener("click", e => { e.stopPropagation(); vertreten($("[data-vorschlag]").dataset.fuer); });
+  $("[data-vorschlag-nein]").addEventListener("click", e => {
+    e.stopPropagation();
+    abgelehnt.add($("[data-vorschlag]").dataset.schluessel);
+    sessionStorage.setItem("notenarchiv-vorschlag-nein", JSON.stringify([...abgelehnt]));
+    $("[data-vorschlag]").hidden = true;
   });
   el.querySelectorAll("[data-steuern]").forEach(b => b.addEventListener("click", async e => {
     e.stopPropagation();

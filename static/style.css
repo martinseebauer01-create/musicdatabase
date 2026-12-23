@@ -345,3 +345,15 @@ table.zustand small { color: var(--grau); }
   .mappe-modus .noten-leiste button { padding: .3rem .55rem; }
   .titel-knopf b { font-size: 1rem; }
 }
+
+/* Auftritt: Anwesenheit und Vorschlag */
+.lage h2 { margin: 0; }
+.lage-spalten { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; font-size: .9rem; }
+.lage-spalten ul { margin: .3rem 0 0; padding-left: 1.1rem; }
+.lage .meldung { margin: .5rem 0; }
+.vorschlag { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .6rem; padding: .6rem .8rem;
+  border-radius: 6px; background: #fff3d6; border: 1px solid #f0c75e; color: #6b4a00; font-weight: 500; }
+.vorschlag button { margin: 0; }
+.vollbild .vorschlag { position: absolute; left: .6rem; right: .6rem; bottom: .6rem; z-index: 3; margin: 0;
+  box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+.vertretung.notenansicht .noten-leiste { border-top: 4px solid #e0a100; }

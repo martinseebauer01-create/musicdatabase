@@ -46,6 +46,16 @@
     </ol>
   </section>
   <section>
+    <div class="karte lage" data-lage hidden>
+      <div class="zeile"><h2>Wer ist da?</h2><span class="etikett gruen" data-lage-zahl></span></div>
+      <div data-lage-luecken></div>
+      <div class="lage-spalten">
+        <div><b>Da</b><ul data-lage-da></ul></div>
+        <div><b>Fehlt</b><ul data-lage-fehlen></ul></div>
+      </div>
+      <p class="hinweis">Als „da“ gilt, wer das Notenarchiv in der letzten Minute offen hatte. Fehlt jemand, dessen Stimme
+        sonst niemand spielt, schlägt das System Register-Kollegen, die doppelt spielen, vor, seine Stimme zu übernehmen.</p>
+    </div>
     {% include "_notenansicht.html" %}
   </section>
 </div>
