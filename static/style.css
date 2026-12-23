@@ -401,3 +401,7 @@ table.zustand small { color: var(--grau); }
   .mappe-modus .auswahl-zeile select { min-width: 7rem; max-width: 14rem; flex: 1 1 auto; }
   .schnellsuche { flex: 1 1 10rem; min-width: 8rem; }
 }
+/* Suchvorschläge über die ganze Breite, direkt unter der Leiste */
+.mappe-modus .schnellsuche { position: static; }
+.mappe-modus .schnell-treffer { top: 100%; left: 0; right: 0; width: auto; max-height: 60vh;
+  border-radius: 0 0 6px 6px; border-left: 0; border-right: 0; font-size: 1.05rem; }
