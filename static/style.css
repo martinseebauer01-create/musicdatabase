@@ -377,3 +377,19 @@ table.zustand small { color: var(--grau); }
 .mappe-modus .blatt-anzeige:empty { display: none; }
 .stueck-blitz { bottom: auto; top: 1rem; }
 .streifen .seiten-rahmen.leer, .einpassen .streifen .seiten-rahmen.leer { aspect-ratio: auto; width: 100%; height: 100%; }
+
+/* Suchfeld in der Notenleiste */
+.schnellsuche { position: relative; flex: 1 1 12rem; max-width: 20rem; }
+.schnellsuche input { width: 100%; margin: 0; padding: .3rem .5rem; }
+.schnell-treffer { position: absolute; top: calc(100% + .2rem); left: 0; z-index: 7; width: max(100%, 20rem);
+  max-height: 50vh; overflow-y: auto; margin: 0; padding: .3rem .3rem .3rem 2.2rem; background: #fff;
+  border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+.schnell-treffer li button { display: block; width: 100%; text-align: left; background: none; border: 0;
+  border-radius: 4px; padding: .35rem .4rem; cursor: pointer; }
+.schnell-treffer li button:hover, .schnell-treffer li button:focus, .schnell-treffer li button.aktiv { background: #eef5e8; }
+.schnell-treffer li small { color: var(--grau); }
+.schnell-treffer li.hinweis { list-style: none; margin-left: -1.5rem; padding: .3rem; }
+@media (max-width: 640px) {
+  .schnellsuche { flex-basis: 100%; max-width: none; }
+  .schnell-treffer { width: 100%; }
+}

@@ -314,23 +314,60 @@ function suchtext(t) {
   return (t || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ß/g, "ss");
 }
 
-function inhaltFiltern() {
-  const q = suchtext($("[data-suche]").value.trim());
-  const ol = $("[data-inhalt-liste]");
+// Trefferliste: Titel, Komponist, Arrangeur – oder die Nummer in der Mappe
+function treffer(eingabe, ol, gewaehlt) {
+  const q = suchtext(eingabe.trim());
   ol.replaceChildren();
   mappe.stuecke.forEach((st, i) => {
-    if (q && !suchtext([st.titel, st.komponist, st.arrangeur].join(" ")).includes(q)) return;
+    if (q && !suchtext([st.titel, st.komponist, st.arrangeur].join(" ")).includes(q) && q !== String(i + 1)) return;
     const li = document.createElement("li");
     li.value = i + 1;
     const b = text("button", null, i === pos ? "aktiv" : "");
     b.type = "button";
     b.append(text("b", st.titel), " ", text("small", [st.komponist, st.stimme].filter(Boolean).join(" · ")));
-    b.addEventListener("click", () => { $("[data-inhalt-panel]").hidden = true; stueck(i); });
+    b.addEventListener("click", e => { e.stopPropagation(); gewaehlt(); stueck(i); });
     li.append(b);
     ol.append(li);
   });
   if (!ol.children.length) ol.append(text("li", "Kein Stück gefunden.", "hinweis"));
 }
+
+function inhaltFiltern() {
+  treffer($("[data-suche]").value, $("[data-inhalt-liste]"), () => { $("[data-inhalt-panel]").hidden = true; });
+}
+
+// Suchfeld in der Leiste (neben Stimme und Vertretung): Treffer klappen direkt darunter auf
+const schnell = $("[data-schnellsuche]"), schnellListe = $("[data-schnell-treffer]");
+function schnellZu() {
+  schnellListe.hidden = true;
+  schnell.value = "";
+  schnell.blur();                                // danach blättern Pfeiltasten/Pedal wieder
+}
+function schnellFiltern() {
+  if (!mappe || !schnell.value.trim()) { schnellListe.hidden = true; return; }
+  treffer(schnell.value, schnellListe, schnellZu);
+  schnellListe.hidden = false;
+}
+schnell.addEventListener("input", schnellFiltern);
+schnell.addEventListener("focus", schnellFiltern);
+schnell.addEventListener("click", e => e.stopPropagation());
+schnell.addEventListener("keydown", e => {
+  const knoepfe = $$("button", schnellListe);
+  if (e.key === "Enter") { e.preventDefault(); if (knoepfe[0]) knoepfe[0].click(); }
+  else if (e.key === "ArrowDown" && knoepfe[0]) { e.preventDefault(); knoepfe[0].focus(); }
+  else if (e.key === "Escape") { e.stopPropagation(); schnellZu(); }
+});
+schnellListe.addEventListener("keydown", e => {
+  const knoepfe = $$("button", schnellListe), i = knoepfe.indexOf(document.activeElement);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); e.stopPropagation();
+    const n = i + (e.key === "ArrowDown" ? 1 : -1);
+    if (n < 0) schnell.focus(); else if (knoepfe[n]) knoepfe[n].focus();
+  } else if (e.key === "Escape") { e.stopPropagation(); schnellZu(); }
+});
+document.addEventListener("pointerdown", e => {
+  if (!schnellListe.hidden && !e.target.closest(".schnellsuche")) schnellListe.hidden = true;
+});
 
 $("[data-suche]").addEventListener("input", inhaltFiltern);
 $("[data-suche]").addEventListener("keydown", e => {
