@@ -400,5 +400,4 @@ table.zustand small { color: var(--grau); }
   .mappe-modus .auswahl-zeile > .inline-label { flex: 0 1 auto; min-width: 0; }
   .mappe-modus .auswahl-zeile select { min-width: 7rem; max-width: 14rem; flex: 1 1 auto; }
   .schnellsuche { flex: 1 1 10rem; min-width: 8rem; }
-  .schnell-treffer { left: auto; right: 0; }
 }
