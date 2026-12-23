@@ -26,6 +26,12 @@ Anmelden ein eigenes Passwort vergeben, bevor er etwas anderes öffnen kann. In 
 ## Ablauf
 
 1. **Noten einlesen** – eine oder viele PDFs per Drag & Drop hochladen.
+   Eingescannte Seiten werden dabei automatisch **richtig gedreht** (quer oder auf dem Kopf gescannt) und
+   **gerade gerückt**, wenn sie ein paar Grad schief liegen (ab 0,3°, bis 8°). Erkannt wird das an den Notenlinien
+   und am Notenschlüssel am Zeilenanfang; Seiten ohne Notenlinien und am Computer gesetzte PDFs bleiben, wie sie sind.
+   Dauert etwa 1–2 Sekunden pro Seite. Auf der Seite einer Stimme gibt es unter **Scan ausrichten** zusätzlich
+   *Automatisch* (für früher eingelesene Noten) und *↻ 90° / ↺ 90° / 180°* von Hand – Notizen der Musikanten drehen mit,
+   und erkannte Noten werden nach einer Drehung neu erkannt.
 2. **Prüfen** – die automatisch erkannten Angaben in einer Tabelle kontrollieren und übernehmen.
    Gleicher Titel = gleiches Stück: alle Stimmen werden unter einem Stück zusammengefasst.
    **Ganze Stimmensätze** (eine PDF mit allen Stimmen eines Stücks) werden automatisch an den

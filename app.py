@@ -32,6 +32,7 @@ from pypdf import PdfReader, PdfWriter
 import mail_import
 import omr_noten
 import zeilen_abgleich
+import ausrichten
 import zustand
 from pdf_header import (FAMILIEN_NAMEN, analysiere_sammel_pdf, instrument_familie,
                         normalisiere_stimme, stimme_schluessel,
@@ -803,6 +804,17 @@ def archiv():
                            papierkorb=eins("SELECT COUNT(*) n FROM stuecke WHERE geloescht IS NOT NULL")["n"])
 
 
+def pdf_hat_text(pfad):
+    """True, wenn die PDF eine Textebene hat (am Computer gesetzt oder vom Scanner per Texterkennung)."""
+    try:
+        for seite in PdfReader(pfad).pages[:3]:
+            if len((seite.extract_text() or "").strip()) > 20:
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def pdf_aufnehmen(inhalt, dateiname, herkunft=""):
     """Eine PDF ins Archiv aufnehmen (aus dem Browser oder aus einer E-Mail): Kopf lesen,
     Stimmensätze auftrennen, Stimmen zum Prüfen anlegen. Gibt ein Ergebnis-dict zurück."""
@@ -815,11 +827,31 @@ def pdf_aufnehmen(inhalt, dateiname, herkunft=""):
     pfad = os.path.join(PDF_ORDNER, name)
     with open(pfad, "wb") as fh:
         fh.write(inhalt)
+    # Eingescannte Seiten richtig drehen und gerade rücken (vor dem Lesen des Notenkopfs: OCR braucht gerade Seiten)
+    analyse_pfad, lage = pfad, ""
     try:
-        info, teile = analysiere_sammel_pdf(pfad, dateiname)
+        neu_name = uuid.uuid4().hex + ".pdf"
+        aenderungen = ausrichten.pdf_ausrichten(pfad, os.path.join(PDF_ORDNER, neu_name))
+        if aenderungen:
+            lage = ausrichten.beschreibung(aenderungen)
+            if not pdf_hat_text(pfad):           # Textebene des Scanners geht beim Neuschreiben verloren
+                os.remove(pfad)
+                name, pfad = neu_name, os.path.join(PDF_ORDNER, neu_name)
+                analyse_pfad = pfad
+            else:                                 # Kopf aus der Textebene des Originals lesen
+                analyse_pfad = pfad
+                name, pfad = neu_name, os.path.join(PDF_ORDNER, neu_name)
     except Exception:
-        os.remove(pfad)
+        lage = ""
+    try:
+        info, teile = analysiere_sammel_pdf(analyse_pfad, dateiname)
+    except Exception:
+        for x in {pfad, analyse_pfad}:
+            if os.path.exists(x):
+                os.remove(x)
         return {"fehler": f"{dateiname}: PDF konnte nicht gelesen werden"}
+    if analyse_pfad != pfad and os.path.exists(analyse_pfad):
+        os.remove(analyse_pfad)
     if not info["stimme"] and len(teile) <= 1:
         info["stimme"] = eigene_stimme(info["rohtext"], os.path.splitext(dateiname)[0])
     titel = info["titel"] or os.path.splitext(dateiname)[0]
@@ -835,11 +867,12 @@ def pdf_aufnehmen(inhalt, dateiname, herkunft=""):
                           f"{originalname} (S. {t['von']}–{t['bis']})", info["rohtext"], info["quelle"],
                           name, f"{t['von']}-{t['bis']}"))
         return {"fehler": "", "anzahl": len(teile), "stueck_id": sid, "titel": titel,
-                "aufgeteilt": f"{dateiname}: {len(teile)} Stimmen erkannt"}
+                "aufgeteilt": f"{dateiname}: {len(teile)} Stimmen erkannt", "lage": lage and f"{dateiname}: {lage}"}
     db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle, geprueft)
                     VALUES(?,?,?,?,?,?,0)""",
                  (sid, info["stimme"], name, originalname, info["rohtext"], info["quelle"]))
-    return {"fehler": "", "anzahl": 1, "stueck_id": sid, "titel": titel, "aufgeteilt": ""}
+    return {"fehler": "", "anzahl": 1, "stueck_id": sid, "titel": titel, "aufgeteilt": "",
+            "lage": lage and f"{dateiname}: {lage}"}
 
 
 # --------------------------------------------------------------------------- E-Mail-Import
@@ -1015,11 +1048,13 @@ def einlesen():
             betroffen.add(ergebnis["stueck_id"])
             if ergebnis["aufgeteilt"]:
                 aufgeteilt.append(ergebnis["aufgeteilt"])
+            if ergebnis.get("lage"):
+                aufgeteilt.append(ergebnis["lage"])
         db().commit()
         if anzahl:
             flash(f"{anzahl} Stimme(n) eingelesen. Bitte die erkannten Daten prüfen.", "ok")
         for a in aufgeteilt:
-            flash(f"Aufgetrennt – {a}.", "ok")
+            flash(a if "ausgerichtet" in a else f"Aufgetrennt – {a}.", "ok")
         for sid in betroffen:
             doppelt = doppelte_stimmen(sid)
             if doppelt:
@@ -1189,6 +1224,84 @@ def stimme_bearbeiten(sid):
         return redirect(url_for("stueck", stid=neu["stueck_id"]))
     titel = [r["titel"] for r in alle("SELECT titel FROM stuecke WHERE geloescht IS NULL ORDER BY titel COLLATE NOCASE")]
     return render_template("stimme.html", s=row, omr_text=OMR_STATUS, omr_programm=bool(omr_noten.audiveris_finden()), bekannte=bekannte_stimmen(), titel_liste=titel)
+
+
+def notizen_drehen(sid, drehung, alt_format):
+    """Handschriftliche Notizen (Koordinaten 0…10000) mit der Seite drehen (drehung: gegen den Uhrzeigersinn)."""
+    if not drehung:
+        return
+    for n in alle("SELECT * FROM notizen WHERE stimme_id=?", sid):
+        try:
+            striche = json.loads(n["striche"])
+        except ValueError:
+            continue
+        for st in striche:
+            p = st.get("p") or []
+            neu = []
+            for i in range(0, len(p) - 1, 2):
+                x, y = p[i], p[i + 1]
+                if drehung == 90:
+                    x, y = y, 10000 - x
+                elif drehung == 270:
+                    x, y = 10000 - y, x
+                else:
+                    x, y = 10000 - x, 10000 - y
+                neu += [round(x), round(y)]
+            st["p"] = neu
+            if drehung in (90, 270) and isinstance(st.get("b"), (int, float)):
+                st["b"] = st["b"] * alt_format                # Strichstärke ist relativ zur Seitenbreite
+        db().execute("UPDATE notizen SET striche=? WHERE benutzer_id=? AND stimme_id=? AND seite=?",
+                     (json.dumps(striche, separators=(",", ":")), n["benutzer_id"], sid, n["seite"]))
+
+
+@app.route("/stimme/<int:sid>/ausrichten", methods=["POST"])
+@archivar_noetig
+def stimme_ausrichten(sid):
+    """PDF einer Stimme automatisch ausrichten oder von Hand um 90°/180° drehen."""
+    row = eins("SELECT * FROM stimmen WHERE id=?", sid)
+    if not row:
+        abort(404)
+    aktion = request.form.get("aktion", "auto")
+    alt_pfad = os.path.join(PDF_ORDNER, row["datei"])
+    neu_name = uuid.uuid4().hex + ".pdf"
+    neu_pfad = os.path.join(PDF_ORDNER, neu_name)
+    try:
+        leser = PdfReader(alt_pfad)
+        erste = leser.pages[0]
+        breite, hoehe = float(erste.mediabox.width), float(erste.mediabox.height)
+        if int(erste.get("/Rotate", 0) or 0) % 180:
+            breite, hoehe = hoehe, breite
+        if aktion == "auto":
+            aenderungen = ausrichten.pdf_ausrichten(alt_pfad, neu_pfad)
+        elif aktion in ("rechts", "links", "kopf"):
+            drehung = {"rechts": 270, "links": 90, "kopf": 180}[aktion]
+            aenderungen = ausrichten.pdf_ausrichten(alt_pfad, neu_pfad, seiten_drehung={
+                i: (drehung, 0.0) for i in range(len(leser.pages))})
+        else:
+            abort(400)
+    except Exception as e:
+        if os.path.exists(neu_pfad):
+            os.remove(neu_pfad)
+        flash(f"Die PDF konnte nicht ausgerichtet werden: {e}", "fehler")
+        return redirect(url_for("stimme_bearbeiten", sid=sid))
+    if not aenderungen:
+        flash("Alle Seiten stehen schon richtig und gerade – nichts geändert.", "ok")
+        return redirect(url_for("stimme_bearbeiten", sid=sid))
+    gedreht = {a["drehung"] for a in aenderungen if a["drehung"]}
+    db().execute("UPDATE stimmen SET datei=?, musicxml_zeilen=NULL WHERE id=?", (neu_name, sid))
+    if len(gedreht) == 1:
+        notizen_drehen(sid, gedreht.pop(), breite / hoehe if hoehe else 1)
+    meldung = ausrichten.beschreibung(aenderungen)
+    # Noten aus einem verdrehten Scan sind wertlos: neu erkennen (von Hand hochgeladene bleiben)
+    if any(a["drehung"] for a in aenderungen) and funktion("omr") and row["omr_status"] in ("fertig", "fehler"):
+        db().execute("UPDATE stimmen SET omr_status='wartet', omr_meldung='' WHERE id=?", (sid,))
+        meldung += " Die Noten werden neu erkannt."
+    db().commit()
+    dateien_loeschen_falls_unbenutzt([row["datei"]])
+    if any(a["drehung"] for a in aenderungen) and funktion("omr"):
+        omr_im_hintergrund()
+    flash(meldung, "ok")
+    return redirect(url_for("stimme_bearbeiten", sid=sid))
 
 
 def stimme_loeschen_intern(sid, ziel):

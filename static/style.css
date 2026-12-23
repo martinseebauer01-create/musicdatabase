@@ -595,3 +595,5 @@ table.zustand small { color: var(--grau); }
 .zeilen-liste li.gut { color: var(--grau); }
 .zeilen-liste .takt-knopf { margin-right: .4rem; }
 .zeilen-abgleich form.inline { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin-top: .3rem; }
+.ausrichten-karte form.ausrichten { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.ausrichten-karte .hinweis { margin: .4rem 0 0; }
