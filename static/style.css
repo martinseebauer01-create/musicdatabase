@@ -586,3 +586,12 @@ table.zustand small { color: var(--grau); }
 .editor-tonart { display: flex; align-items: center; gap: .3rem; font-size: .9rem; margin: 0; }
 .editor-tonart select { width: auto; padding: .2rem .3rem; }
 .mehrtakt-hinweis { background: #fff6d6; border-left: 3px solid #e0b400; padding: .3rem .6rem; }
+
+/* Zeilenabgleich */
+.zeilen-abgleich { background: #fff; border: 1px solid var(--linie); border-radius: 6px; padding: .5rem .8rem; margin: .4rem 0 .8rem; }
+.zeilen-abgleich summary { cursor: pointer; }
+.zeilen-liste { list-style: none; padding: 0; margin: .4rem 0; display: grid; gap: .25rem; }
+.zeilen-liste li { font-size: .92rem; }
+.zeilen-liste li.gut { color: var(--grau); }
+.zeilen-liste .takt-knopf { margin-right: .4rem; }
+.zeilen-abgleich form.inline { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin-top: .3rem; }

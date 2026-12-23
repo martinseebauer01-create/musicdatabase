@@ -31,6 +31,7 @@ from pypdf import PdfReader, PdfWriter
 
 import mail_import
 import omr_noten
+import zeilen_abgleich
 import zustand
 from pdf_header import (FAMILIEN_NAMEN, analysiere_sammel_pdf, instrument_familie,
                         normalisiere_stimme, stimme_schluessel,
@@ -220,6 +221,8 @@ def db_init():
         con.execute("ALTER TABLE stimmen ADD COLUMN musicxml_notiz TEXT NOT NULL DEFAULT ''")
     if "musicxml_original" not in spalten:   # erkannte Fassung vor Korrekturen im Browser (zum Wiederherstellen)
         con.execute("ALTER TABLE stimmen ADD COLUMN musicxml_original TEXT")
+    if "musicxml_zeilen" not in spalten:     # Zeilenabgleich mit dem Scan (JSON, gilt für die Datei in "datei")
+        con.execute("ALTER TABLE stimmen ADD COLUMN musicxml_zeilen TEXT")
     if "omr_status" not in spalten:   # wartet | laeuft | fertig | fehler | manuell
         con.execute("ALTER TABLE stimmen ADD COLUMN omr_status TEXT NOT NULL DEFAULT 'wartet'")
     if "omr_meldung" not in spalten:
@@ -1083,6 +1086,18 @@ def musicxml_offen_anzahl():
     return eins("SELECT COUNT(*) n " + MXL_PRUEF_SQL, "")["n"]
 
 
+@app.template_filter("zeilen_abweichend")
+def zeilen_abweichend(row):
+    """Anzahl der Zeilen, die laut gespeichertem Zeilenabgleich vom Scan abweichen (None = noch nicht geprüft)."""
+    try:
+        bericht = json.loads(row["musicxml_zeilen"] or "null")
+    except (ValueError, KeyError, IndexError):
+        return None
+    if not bericht or bericht.get("datei") != row["musicxml"] or not bericht.get("zeilen"):
+        return None
+    return bericht.get("abweichend", 0)
+
+
 def musicxml_liste(pruefung):
     return alle("SELECT s.*, st.titel " + MXL_PRUEF_SQL + " ORDER BY st.titel COLLATE NOCASE, s.id", pruefung)
 
@@ -1116,6 +1131,18 @@ def musicxml_vergleich(sid):
         if not current_user.ist_archivar:
             abort(403)
         aktion = request.form.get("aktion")
+        if aktion == "zeilen":
+            if not funktion("omr") or not omr_noten.audiveris_finden():
+                flash("Die Notenerkennung ist nicht verfügbar.", "fehler")
+            elif row["omr_status"] in ("wartet", "laeuft", "zeilen"):
+                flash("Diese Stimme wird gerade schon erkannt.", "ok")
+            else:
+                db().execute("UPDATE stimmen SET omr_status='zeilen' WHERE id=?", (sid,))
+                db().commit()
+                omr_im_hintergrund()
+                flash("Die auffälligen Zeilen werden im Hintergrund neu erkannt (dauert etwa eine Minute). "
+                      "Lade die Seite danach neu.", "ok")
+            return redirect(url_for("musicxml_vergleich", sid=sid))
         if aktion in ("ok", "abweichend", "offen"):
             db().execute("UPDATE stimmen SET musicxml_pruefung=?, musicxml_notiz=? WHERE id=?",
                          ("" if aktion == "offen" else aktion, request.form.get("notiz", "").strip()[:500], sid))
@@ -1137,7 +1164,9 @@ def musicxml_vergleich(sid):
     except Exception:
         pass
     weitere = musicxml_offen_anzahl() - (1 if row["musicxml_pruefung"] == "" else 0)
-    return render_template("vergleich.html", s=row, auffaellig=auffaellig, weitere=weitere)
+    zeilen = zeilen_bericht(row) if row["omr_status"] not in ("laeuft", "zeilen") else None
+    return render_template("vergleich.html", s=row, auffaellig=auffaellig, weitere=weitere, zeilen=zeilen,
+                           omr_programm=bool(omr_noten.audiveris_finden()))
 
 
 @app.route("/stimme/<int:sid>", methods=["GET", "POST"])
@@ -1207,13 +1236,14 @@ def stimme_pdf(sid):
 
 OMR_SPERRE = threading.Lock()       # immer nur eine Erkennung gleichzeitig (braucht viel Speicher)
 OMR_STATUS = {"wartet": "wartet auf Erkennung", "laeuft": "wird gerade erkannt", "fertig": "erkannt",
-              "fehler": "Erkennung fehlgeschlagen", "manuell": "von Hand hochgeladen"}
+              "fehler": "Erkennung fehlgeschlagen", "manuell": "von Hand hochgeladen",
+              "zeilen": "auffällige Zeilen werden neu erkannt"}
 
 
 def omr_stand():
     z = {r["omr_status"]: r["n"] for r in alle("SELECT omr_status, COUNT(*) n FROM stimmen GROUP BY omr_status")}
     return {"programm": bool(omr_noten.audiveris_finden()), "aktiv": OMR_SPERRE.locked(),
-            "wartet": z.get("wartet", 0) + z.get("laeuft", 0), "fertig": z.get("fertig", 0) + z.get("manuell", 0),
+            "wartet": z.get("wartet", 0) + z.get("laeuft", 0) + z.get("zeilen", 0), "fertig": z.get("fertig", 0) + z.get("manuell", 0),
             "fehler": z.get("fehler", 0)}
 
 
@@ -1231,6 +1261,12 @@ def omr_verarbeiten(ausgabe=None, stopp=None, max_anzahl=None):
         db().commit()
         n = 0
         while not (stopp and stopp.is_set()) and (max_anzahl is None or n < max_anzahl):
+            z = eins("""SELECT s.* FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                        WHERE s.omr_status='zeilen' AND st.geloescht IS NULL ORDER BY s.id LIMIT 1""")
+            if z:
+                zeilen_nachbessern(z, programm, ausgabe)
+                n += 1
+                continue
             r = eins("""SELECT s.id, s.datei, s.stimme, st.titel FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
                         WHERE s.omr_status='wartet' AND st.geloescht IS NULL
                         ORDER BY s.geprueft DESC, s.id LIMIT 1""")
@@ -1241,21 +1277,30 @@ def omr_verarbeiten(ausgabe=None, stopp=None, max_anzahl=None):
             name = None
             try:
                 inhalt, hinweis = omr_noten.erkennen(os.path.join(PDF_ORDNER, r["datei"]), programm)
+                bericht = None
+                try:                                     # Zeilen mit dem Scan vergleichen, auffällige neu erkennen
+                    inhalt, bericht = zeilen_abgleich.nachbessern(os.path.join(PDF_ORDNER, r["datei"]), inhalt, programm)
+                    hinweis = (hinweis + " " + zeilen_abgleich.kurztext(bericht)).strip()
+                except Exception as e:
+                    bericht = {"zeilen": [], "hinweis": f"Zeilenabgleich nicht möglich: {e}"[:200]}
                 name = uuid.uuid4().hex + ".mxl"
                 with open(os.path.join(MXL_ORDNER, name), "wb") as f:
                     f.write(inhalt)
                 status, meldung = "fertig", hinweis
+                bericht["datei"] = name
             except omr_noten.OmrFehler as e:
-                status, meldung = "fehler", str(e)
+                status, meldung, bericht = "fehler", str(e), None
             except Exception as e:                       # nie die ganze Warteschlange anhalten
-                status, meldung = "fehler", f"Unerwarteter Fehler: {e}"[:300]
+                status, meldung, bericht = "fehler", f"Unerwarteter Fehler: {e}"[:300], None
             # Stimme könnte inzwischen gelöscht oder von Hand ersetzt worden sein
             if eins("SELECT 1 FROM stimmen WHERE id=? AND omr_status='laeuft'", r["id"]):
                 db().execute("""UPDATE stimmen SET omr_status=?, omr_meldung=?, musicxml=COALESCE(?, musicxml),
                                 musicxml_pruefung=CASE WHEN ? IS NULL THEN musicxml_pruefung ELSE '' END,
                                 musicxml_notiz=CASE WHEN ? IS NULL THEN musicxml_notiz ELSE '' END,
-                                musicxml_original=CASE WHEN ? IS NULL THEN musicxml_original ELSE NULL END WHERE id=?""",
-                             (status, meldung, name, name, name, name, r["id"]))
+                                musicxml_original=CASE WHEN ? IS NULL THEN musicxml_original ELSE NULL END,
+                                musicxml_zeilen=COALESCE(?, musicxml_zeilen) WHERE id=?""",
+                             (status, meldung, name, name, name, name,
+                              json.dumps(bericht, ensure_ascii=False) if bericht else None, r["id"]))
             db().commit()
             musicxml_aufraeumen()
             n += 1
@@ -1264,6 +1309,60 @@ def omr_verarbeiten(ausgabe=None, stopp=None, max_anzahl=None):
         return n
     finally:
         OMR_SPERRE.release()
+
+
+def zeilen_nachbessern(row, programm, ausgabe=None):
+    """Auftrag 'zeilen': für eine schon erkannte Stimme auffällige Zeilen neu erkennen und einsetzen."""
+    db().execute("UPDATE stimmen SET omr_status='laeuft' WHERE id=?", (row["id"],))
+    db().commit()
+    vorher_status = "manuell" if (row["omr_meldung"] or "").startswith("Im Browser") else "fertig"
+    name, bericht, meldung = None, None, ""
+    try:
+        with open(os.path.join(MXL_ORDNER, row["musicxml"]), "rb") as f:
+            inhalt = f.read()
+        neu, bericht = zeilen_abgleich.nachbessern(os.path.join(PDF_ORDNER, row["datei"]), inhalt, programm)
+        meldung = zeilen_abgleich.kurztext(bericht)
+        if neu is not inhalt:
+            name = uuid.uuid4().hex + ".mxl"
+            with open(os.path.join(MXL_ORDNER, name), "wb") as f:
+                f.write(neu)
+        bericht["datei"] = name or row["musicxml"]
+    except Exception as e:
+        meldung = f"Zeilenabgleich fehlgeschlagen: {e}"[:300]
+    if eins("SELECT 1 FROM stimmen WHERE id=? AND omr_status='laeuft' AND musicxml=?", row["id"], row["musicxml"]):
+        if name:
+            db().execute("""UPDATE stimmen SET musicxml_original=COALESCE(musicxml_original, musicxml), musicxml=?,
+                            musicxml_pruefung='' WHERE id=?""", (name, row["id"]))
+        db().execute("UPDATE stimmen SET omr_status=?, omr_meldung=?, musicxml_zeilen=COALESCE(?, musicxml_zeilen) WHERE id=?",
+                     (vorher_status, meldung, json.dumps(bericht, ensure_ascii=False) if bericht else None, row["id"]))
+    else:
+        db().execute("UPDATE stimmen SET omr_status=? WHERE id=? AND omr_status='laeuft'", (vorher_status, row["id"]))
+    db().commit()
+    musicxml_aufraeumen()
+    if ausgabe:
+        ausgabe(f"Stimme {row['id']}: {meldung}")
+
+
+def zeilen_bericht(row):
+    """Zeilenabgleich für die aktuelle MusicXML einer Stimme (gespeichert oder neu berechnet, ohne Audiveris)."""
+    if not row["musicxml"]:
+        return None
+    try:
+        bericht = json.loads(row["musicxml_zeilen"] or "null")
+    except ValueError:
+        bericht = None
+    if bericht and bericht.get("datei") == row["musicxml"]:
+        return bericht
+    try:
+        with open(os.path.join(MXL_ORDNER, row["musicxml"]), "rb") as f:
+            inhalt = f.read()
+        bericht = zeilen_abgleich._zusammenfassen(zeilen_abgleich.abgleichen(os.path.join(PDF_ORDNER, row["datei"]), inhalt))
+    except Exception as e:
+        bericht = {"zeilen": [], "hinweis": f"Zeilenabgleich nicht möglich: {e}"[:200], "nachgebessert": 0, "abweichend": 0}
+    bericht["datei"] = row["musicxml"]
+    db().execute("UPDATE stimmen SET musicxml_zeilen=? WHERE id=?", (json.dumps(bericht, ensure_ascii=False), row["id"]))
+    db().commit()
+    return bericht
 
 
 def omr_im_hintergrund():

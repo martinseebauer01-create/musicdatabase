@@ -13,6 +13,8 @@
       {% for e in mxl_offen %}
       <li><a href="{{ url_for('musicxml_vergleich', sid=e.id) }}"><b>{{ e.titel }}</b> – {{ e.stimme or 'ohne Stimme' }}</a>
         {% if e.omr_status == 'manuell' %}<span class="etikett">von Hand hochgeladen</span>{% endif %}
+        {% set ab = e|zeilen_abweichend %}{% if ab %}<span class="etikett gelb">{{ ab }} Zeile{{ 'n' if ab > 1 }} weich{{ 'en' if ab > 1 else 't' }} vom Scan ab</span>
+        {% elif ab == 0 %}<span class="etikett gruen">Zeilen stimmen mit dem Scan</span>{% endif %}
         {% if e.omr_meldung %}<small>{{ e.omr_meldung }}</small>{% endif %}</li>
       {% endfor %}
     </ul>

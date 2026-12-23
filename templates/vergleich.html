@@ -28,6 +28,43 @@
 <p class="hinweis" data-alles-stimmig {{ 'hidden' if auffaellig }}>Die automatische Rhythmusprüfung findet keine auffälligen
   Takte. Vergleiche trotzdem Tonhöhen, Vorzeichen, Wiederholungen und Pausen mit der PDF.</p>
 
+{% if s.omr_status in ('laeuft', 'zeilen') %}
+<p class="hinweis zeilen-abgleich">⏳ Auffällige Zeilen werden gerade neu erkannt – lade die Seite in etwa einer Minute neu.</p>
+{% elif zeilen %}
+<details class="zeilen-abgleich" {{ 'open' if zeilen.abweichend }}>
+  <summary><b>Zeilenabgleich mit dem Scan:</b>
+    {% if not zeilen.zeilen %}{{ zeilen.hinweis }}
+    {% else %}{{ zeilen.zeilen|length }} Zeilen –
+      {% if zeilen.abweichend %}<span class="etikett gelb">{{ zeilen.abweichend }} weich{{ 't' if zeilen.abweichend == 1 else 'en' }} ab</span>
+      {% else %}<span class="etikett gruen">Taktzahl und Wiederholungen stimmen</span>{% endif %}
+      {% if zeilen.nachgebessert %}<span class="etikett">{{ zeilen.nachgebessert }} automatisch verbessert</span>{% endif %}
+    {% endif %}
+  </summary>
+  {% if zeilen.zeilen %}
+  <p class="hinweis klein">Im Scan werden je Notenzeile die Taktstriche und Wiederholungszeichen gezählt und mit den erkannten
+    Noten verglichen. Weicht eine Zeile ab, fehlt meist ein Takt oder ein Wiederholungszeichen.</p>
+  <ul class="zeilen-liste">
+    {% for z in zeilen.zeilen if not z.ok or z.nachgebessert %}
+    <li class="{{ 'ab' if not z.ok else 'gut' }}">
+      <button type="button" class="takt-knopf" data-takt="{{ z.von }}">Zeile {{ z.nr }} · Takt {{ z.von }}–{{ z.bis }}</button>
+      {% if not z.ok %}{{ z.text }}
+      {% elif z.wdh_gesetzt %}✔ Wiederholungszeichen aus dem Scan ergänzt
+      {% else %}✔ neu erkannt und eingesetzt{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if zeilen.abweichend and current_user.ist_archivar and funktion('omr') and omr_programm %}
+  <form method="post" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button name="aktion" value="zeilen">Auffällige Zeilen neu erkennen</button>
+    <span class="hinweis klein">Audiveris liest nur diese Zeilen noch einmal, mit aufbereitetem Bild. Klappt es nicht,
+      mit ✏️ Korrigieren selbst ergänzen (＋ Takt, ‖:).</span>
+  </form>
+  {% endif %}
+  {% endif %}
+</details>
+{% endif %}
+
 <div class="vergleich" data-vergleich data-ansicht="beide">
   <section class="vergleich-pdf">
     <h2>PDF (Original)</h2>
@@ -164,8 +201,8 @@ function auffaelligZeigen(liste) {
   $("[data-auffaellig-zeile]").hidden = !liste.length;
   $("[data-alles-stimmig]").hidden = !!liste.length;
 }
-$("[data-auffaellig]").addEventListener("click", e => {
-  const b = e.target.closest("[data-takt]");
+document.addEventListener("click", e => {
+  const b = e.target.closest(".takt-knopf[data-takt]");
   if (!b || !editor) return;
   if (vergleich.dataset.ansicht === "pdf") ansicht("beide");
   const k = editor.kaesten[b.dataset.takt];

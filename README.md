@@ -163,6 +163,14 @@ und Trio), werden sie zu einer Stimme zusammengefügt.
   Takte verschlucken. Die Vergleichsseite ergänzt die fehlenden leeren Takte automatisch (Hinweis über den Noten) –
   mit *Speichern* übernehmen. Liest Audiveris die Zahl über der Pause nicht, stimmt die Anzahl oft nicht: mit
   *Mehrtaktpause* korrigieren.
+- **Zeilenabgleich mit dem Scan (automatisch):** Nach jeder Erkennung zählt das Archiv im Scan je Notenzeile die
+  Taktstriche und Wiederholungszeichen (‖: und :‖) und vergleicht sie mit den erkannten Noten. Fehlen in einer Zeile
+  nur Wiederholungszeichen, werden sie aus dem Scan übernommen. Fehlen Takte, liest Audiveris *nur diese Zeile* noch
+  einmal, mit vergrößertem und geschärftem Bild; passt das Ergebnis zum Scan, wird es an der Stelle eingesetzt.
+  Die Vergleichsseite zeigt den *Zeilenabgleich* (abweichende Zeilen mit Taktnummern zum Anspringen), die Prüfen-Seite
+  ein Etikett je Stimme. Für ältere Stimmen: auf der Vergleichsseite *Auffällige Zeilen neu erkennen*. Die vorherige
+  Fassung bleibt erhalten („Ursprünglich erkannte Fassung wiederherstellen“). Was danach noch abweicht, mit
+  ✏️ Korrigieren ergänzen. Funktioniert mit Scans (ein Bild je Seite, mind. 800 Pixel), nicht mit digital gesetzten PDFs.
 - **Klappt die Erkennung auf dem Server nicht?** `bash linux/omr_pruefen.sh` zeigt Speicher, Installation, Protokoll,
   die letzten Fehlermeldungen und macht einen Probelauf mit vollständiger Audiveris-Ausgabe (ändert nichts).
 - Meldung „Unable to load library 'gtk-3'“: Audiveris braucht auch ohne Bildschirm die Bibliothek GTK 3.
