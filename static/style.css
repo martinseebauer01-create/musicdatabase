@@ -394,7 +394,7 @@ table.zustand small { color: var(--grau); }
   .schnell-treffer { width: 100%; }
 }
 /* Tablet: Stimme, Vertretung und Suche immer in einer Zeile; der Hinweis zur Stimme steht dann im Tooltip */
-@media (min-width: 641px) {
+@media (min-width: 500px) {
   .mappe-modus .auswahl-zeile { flex-wrap: nowrap; }
   .mappe-modus .auswahl-zeile [data-wahl-info] { display: none; }
   .mappe-modus .auswahl-zeile > .inline-label { flex: 0 1 auto; min-width: 0; }
