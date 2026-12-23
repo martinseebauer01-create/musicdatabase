@@ -1701,7 +1701,8 @@ def aufteilen(sid):
     quelle = row["quelldatei"] or row["datei"]
     gesamt = seitenzahl(quelle)
     if row["quelldatei"]:
-        bisher = alle("SELECT * FROM stimmen WHERE quelldatei=? ORDER BY CAST(seiten AS INTEGER)", quelle)
+        bisher = alle("""SELECT s.* FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                         WHERE s.quelldatei=? AND st.geloescht IS NULL ORDER BY CAST(s.seiten AS INTEGER)""", quelle)
     else:
         bisher = [row]
     if request.method == "POST":
@@ -1719,11 +1720,35 @@ def aufteilen(sid):
                          (row["stueck_id"], t["stimme"], pdf_teil_speichern(quelle, t["von"], t["bis"]),
                           f"{row['originalname'].split(' (S. ')[0]} (S. {t['von']}–{t['bis']})",
                           row["rohtext"], row["quelle"], quelle, f"{t['von']}-{t['bis']}"))
+        # Seiten, die keiner Stimme zugeordnet sind, nicht verlieren: als eigene Stimme in den Papierkorb
+        belegt = {n for t in teile for n in range(t["von"], t["bis"] + 1)}
+        for z in alle("""SELECT s.seiten FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
+                         WHERE s.quelldatei=? AND st.geloescht IS NOT NULL""", quelle):   # schon im Papierkorb
+            try:
+                von, bis = (int(x) for x in (z["seiten"] or "").split("-"))
+                belegt |= set(range(von, bis + 1))
+            except ValueError:
+                pass
+        frei, bereiche = [n for n in range(1, gesamt + 1) if n not in belegt], []
+        for n in frei:
+            if bereiche and bereiche[-1][1] == n - 1:
+                bereiche[-1][1] = n
+            else:
+                bereiche.append([n, n])
+        for von, bis in bereiche:
+            rest = db().execute("""INSERT INTO stimmen(stueck_id, stimme, datei, originalname, rohtext, quelle, geprueft,
+                                   quelldatei, seiten) VALUES(?,?,?,?,?,?,1,?,?)""",
+                                (row["stueck_id"], f"Nicht zugeordnete Seiten {von}–{bis}" if bis > von
+                                 else f"Nicht zugeordnete Seite {von}", pdf_teil_speichern(quelle, von, bis),
+                                 f"{row['originalname'].split(' (S. ')[0]} (S. {von}–{bis})", row["rohtext"],
+                                 row["quelle"], quelle, f"{von}-{bis}")).lastrowid
+            stimme_in_papierkorb(rest)
         leere_stuecke_entfernen()
         db().commit()
         dateien_loeschen_falls_unbenutzt(alte_dateien)
         gesamt_pdfs_speichern([row["stueck_id"]] + [r["stueck_id"] for r in bisher])
-        flash(f"In {len(teile)} Stimme(n) aufgeteilt.", "ok")
+        flash(f"In {len(teile)} Stimme(n) aufgeteilt." + (
+            f" {len(frei)} nicht zugeordnete Seite(n) liegen im Papierkorb." if frei else ""), "ok")
         return redirect(url_for("stueck", stid=row["stueck_id"]))
     if row["quelldatei"]:
         vorschlag = [{"stimme": r["stimme"], "von": int(r["seiten"].split("-")[0]),
@@ -1869,7 +1894,7 @@ def gesamt_pdf_speichern(stid):
     # Stimmen auf ihre Seiten in der Stück-PDF verweisen lassen. Ein Scan, dessen Seiten nicht alle in Stimmen
     # stecken (z.B. falsch aufgeteilt), bleibt die Quelle dieser Stimmen – sonst gingen Seiten verloren.
     unvollstaendig = set()
-    for quelle in {s["quelldatei"] for s in stimmen if s["quelldatei"] and s["quelldatei"] != st["gesamt_datei"]}:
+    for quelle in {s["quelldatei"] for s in stimmen if s["quelldatei"] and s["quelldatei"] != name}:
         abgedeckt = set()
         for z in alle("SELECT seiten FROM stimmen WHERE quelldatei=?", quelle):
             try:

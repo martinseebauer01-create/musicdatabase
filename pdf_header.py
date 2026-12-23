@@ -521,6 +521,12 @@ def analysiere_pdf(pfad, dateiname=""):
     return info
 
 
+def _hat_vollen_kopf(zeilen, breite, hoehe, unten):
+    """Steht oben Komponist oder Arrangeur? Das gibt es auf der ersten Seite einer Stimme, nicht auf Folgeseiten."""
+    h = _header_info(zeilen, breite, hoehe, unten)
+    return bool(h.get("komponist") or h.get("arrangeur"))
+
+
 def analysiere_sammel_pdf(pfad, dateiname=""):
     """Für PDFs mit mehreren Stimmen eines Stücks (z.B. kompletter Stimmensatz).
 
@@ -533,10 +539,22 @@ def analysiere_sammel_pdf(pfad, dateiname=""):
     try:
         reader = PdfReader(pfad)
         if len(reader.pages) > 1:
-            for nr, seite in enumerate(reader.pages, 1):
+            seiten = []
+            for seite in reader.pages:
                 zeilen, breite, hoehe, unten, art = _seite_lesen(seite)
                 s = _stimmen_beginn(zeilen, hoehe, unten) if zeilen else ""
-                if s and teile and teile[-1]["stimme"] and gleiche_stimme(s, teile[-1]["stimme"]):
+                seiten.append((zeilen, breite, hoehe, unten, art, s,
+                               bool(s) and _hat_vollen_kopf(zeilen, breite, hoehe, unten)))
+            # Nur in einem Stimmensatz (mehrere verschiedene Stimmen) trennt ein voller Kopf: eine einzelne
+            # Partitur mit Titel auf jeder Seite bleibt eine Stimme.
+            satz = len({stimme_schluessel(x[5]) for x in seiten if x[5]}) > 1
+            for nr, (zeilen, breite, hoehe, unten, art, s, voll) in enumerate(seiten, 1):
+                # Voller Kopf (Komponist/Arrangeur wie auf der ersten Seite einer Stimme): hier beginnt eine neue
+                # Stimme – auch wenn die Nummer nicht gelesen wurde ("Klarinette in B" für 1. und 2. Klarinette).
+                kopf = bool(satz and voll and teile and teile[-1]["stimme"])
+                if s and kopf:
+                    teile.append({"stimme": s, "von": nr, "bis": nr})
+                elif s and teile and teile[-1]["stimme"] and gleiche_stimme(s, teile[-1]["stimme"]):
                     # Folgeseite derselben Stimme (oft kürzer beschriftet: "1. Klarinette" statt "… in B")
                     teile[-1]["bis"] = nr
                     if len(s) > len(teile[-1]["stimme"]):
