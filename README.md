@@ -143,6 +143,8 @@ und Trio), werden sie zu einer Stimme zusammengefügt.
   300 dpi, Graustufen). Die korrigierte Fassung aus MuseScore (*Exportieren → MusicXML*) bei der Stimme hochladen –
   sie ersetzt die erkannte. „Noten neu erkennen“ startet die Erkennung erneut.
 - Auf PythonAnywhere ist Audiveris nicht verfügbar; die Stimmen warten dort einfach.
+- **Klappt die Erkennung auf dem Server nicht?** `bash linux/omr_pruefen.sh` zeigt Speicher, Installation, Protokoll,
+  die letzten Fehlermeldungen und macht einen Probelauf mit vollständiger Audiveris-Ausgabe (ändert nichts).
 
 ## Scans per E-Mail (ohne Browser)
 
