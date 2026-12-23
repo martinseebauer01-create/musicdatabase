@@ -37,6 +37,12 @@
     </form>
     <span class="hinweis">Läuft der Server mit <code>server.py</code>, passiert das automatisch.</span>
   {% endif %}
+  {% if omr.programm and omr.fehler %}
+    <form method="post" action="{{ url_for('omr_starten') }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="aktion" value="fehler_neu">
+      <button>{{ omr.fehler }} fehlgeschlagene neu erkennen</button>
+    </form>
+  {% endif %}
 </section>
 {% endif %}
 

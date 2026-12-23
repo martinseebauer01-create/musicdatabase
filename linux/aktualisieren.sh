@@ -36,6 +36,9 @@ if [ ! -x /usr/local/sbin/notenarchiv-festplatte ] && [ -z "${OHNE_FESTPLATTE:-}
   bash linux/festplatte_einrichten.sh || echo "   übersprungen – später:  bash linux/festplatte_einrichten.sh"
 fi
 
+# Audiveris braucht auf Servern ohne Desktop zusätzliche Bibliotheken (GTK 3)
+bash linux/audiveris_bibliotheken.sh || true
+
 echo "==> Neu starten"
 sudo systemctl restart notenarchiv
 sleep 3

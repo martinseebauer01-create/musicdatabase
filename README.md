@@ -145,6 +145,9 @@ und Trio), werden sie zu einer Stimme zusammengefügt.
 - Auf PythonAnywhere ist Audiveris nicht verfügbar; die Stimmen warten dort einfach.
 - **Klappt die Erkennung auf dem Server nicht?** `bash linux/omr_pruefen.sh` zeigt Speicher, Installation, Protokoll,
   die letzten Fehlermeldungen und macht einen Probelauf mit vollständiger Audiveris-Ausgabe (ändert nichts).
+- Meldung „Unable to load library 'gtk-3'“: Audiveris braucht auch ohne Bildschirm die Bibliothek GTK 3.
+  `bash linux/aktualisieren.sh` installiert sie automatisch (oder einzeln: `bash linux/audiveris_bibliotheken.sh`).
+  Danach unter „Noten einlesen“ auf *fehlgeschlagene neu erkennen* tippen.
 
 ## Scans per E-Mail (ohne Browser)
 

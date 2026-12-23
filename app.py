@@ -1198,6 +1198,10 @@ def omr_im_hintergrund():
 @archivar_noetig
 @funktion_noetig("omr")
 def omr_starten():
+    if request.form.get("aktion") == "fehler_neu":       # fehlgeschlagene Stimmen noch einmal versuchen
+        n = db().execute("UPDATE stimmen SET omr_status='wartet', omr_meldung='' WHERE omr_status='fehler'").rowcount
+        db().commit()
+        flash(f"{n} fehlgeschlagene Stimme(n) werden noch einmal erkannt.", "ok")
     stand = omr_stand()
     if not stand["programm"]:
         flash("Die Notenerkennung (Audiveris) ist auf diesem Server nicht installiert.", "fehler")

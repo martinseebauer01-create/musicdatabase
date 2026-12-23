@@ -221,9 +221,18 @@ def erkennen(pdf_pfad, programm=None, zeitlimit=ZEITLIMIT):
             raise OmrFehler(f"Abgebrochen nach {zeitlimit // 60} Minuten.")
         dateien = sorted(glob.glob(os.path.join(ausgabe, "**", "*.mxl"), recursive=True))
         if not dateien:
+            text = ergebnis.stdout + ergebnis.stderr
+            bib = re.search(r"Unable to load library '([^']+)'|(lib[\w.+-]+\.so[\w.]*): cannot open shared object", text)
+            if bib:
+                raise OmrFehler(f"Audiveris startet nicht: Systembibliothek „{bib.group(1) or bib.group(2)}“ fehlt "
+                                "(auf dem Server: bash linux/audiveris_bibliotheken.sh).")
+            if "OutOfMemoryError" in text:
+                raise OmrFehler("Audiveris hatte zu wenig Arbeitsspeicher.")
+            ausnahme = re.search(r"Exception in thread \S+ (\S+)", text)
             zeilen = [z.split("|", 1)[-1].strip() for z in (ergebnis.stdout + ergebnis.stderr).splitlines()
                       if z.startswith(("WARN", "ERROR")) and "OCR languages" not in z and "Exit forced" not in z]
-            grund = zeilen[0] if zeilen else f"keine Noten erkannt (Rückgabewert {ergebnis.returncode})"
+            grund = zeilen[0] if zeilen else (f"Audiveris abgebrochen ({ausnahme.group(1)})" if ausnahme
+                                              else f"keine Noten erkannt (Rückgabewert {ergebnis.returncode})")
             raise OmrFehler(grund[:300])
         # mehrere Teile (z.B. Trio): name.mvt1.mxl, name.mvt2.mxl … in richtiger Reihenfolge
         dateien.sort(key=lambda d: int((re.search(r"\.mvt(\d+)\.mxl$", d) or [0, 0])[1]))

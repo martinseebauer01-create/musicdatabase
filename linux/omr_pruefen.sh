@@ -24,6 +24,11 @@ else
   [ -n "${AUDIVERIS_CMD:-}" ] && echo "   AUDIVERIS_CMD=$AUDIVERIS_CMD"
 fi
 ls /opt/audiveris/lib/runtime/bin/java 2>/dev/null | sed 's/^/   mitgeliefertes Java: /'
+if /sbin/ldconfig -p 2>/dev/null | grep -q "libgtk-3.so"; then
+  echo "   GTK 3 (braucht Audiveris): vorhanden"
+else
+  echo "   GTK 3 (braucht Audiveris): FEHLT  ->  bash linux/audiveris_bibliotheken.sh"
+fi
 
 titel "Dienst-Protokoll (Notenerkennung, letzte 15 Meldungen)"
 journalctl -u notenarchiv --no-pager -n 3000 2>/dev/null | grep -i "notenerkennung\|audiveris\|omr\|killed\|out of memory" | tail -15 \

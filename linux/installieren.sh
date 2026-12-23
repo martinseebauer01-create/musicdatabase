@@ -70,6 +70,7 @@ print((passend or sorted(debs))[-1] if debs else "")' "$VERSION_ID" || true)"
         echo "   Installation von Audiveris fehlgeschlagen – das Notenarchiv läuft trotzdem, nur ohne MusicXML."
       rm -f "$DEB"
     fi
+    bash linux/audiveris_bibliotheken.sh || true
     if [ "$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)" -lt 3500 ]; then
       echo "   Hinweis: Die Notenerkennung braucht viel Speicher; mit weniger als 4 GB RAM kann sie langsam sein oder abbrechen."
     fi
