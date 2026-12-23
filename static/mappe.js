@@ -379,9 +379,65 @@ $("[data-suche]").addEventListener("keydown", e => {
 // ------------------------------------------------------------------ Handschriftliche Notizen
 
 const ebenen = new Map();      // "Stück:Seite" -> {ink, nr, sid, striche}
-const verlauf = [];            // für „Zurück“: [{sid, nr, strich}]
-let werkzeug = { farbe: "#222", breite: 2.2, radierer: false };
+const verlauf = [];            // für „Zurück“: [{ebene, vorher: Striche vor dem Schritt}]
 let speicherTimer = {};
+
+// Werkzeuge: Farben und Stärken (Stärke = Strichbreite in Tausendstel der Seitenbreite,
+// beim Radierer der Radius in Zehntausendstel)
+const WERKZEUGE = {
+  stift: { farben: [["#222", "Schwarz"], ["#c62828", "Rot"], ["#1565c0", "Blau"], ["#2e7d32", "Grün"]],
+           staerken: [[1.2, "dünn"], [2.2, "mittel"], [4, "dick"]] },
+  marker: { farben: [["rgba(255,213,0,.45)", "Gelb"], ["rgba(0,200,83,.38)", "Grün"], ["rgba(255,64,129,.35)", "Pink"],
+                     ["rgba(41,182,246,.4)", "Blau"], ["rgba(255,145,0,.4)", "Orange"]],
+            staerken: [[7, "schmal"], [12, "mittel"], [20, "breit"]] },
+  radierer: { staerken: [[70, "klein"], [170, "mittel"], [380, "groß"]] },
+  strichradierer: { staerken: [[70, "klein"], [170, "mittel"], [380, "groß"]] },
+};
+let wahl = { art: "stift", stift: { farbe: 0, staerke: 1 }, marker: { farbe: 0, staerke: 1 },
+             radierer: { staerke: 1 }, strichradierer: { staerke: 1 } };
+try { Object.assign(wahl, JSON.parse(localStorage.getItem("notenarchiv-werkzeug") || "{}")); } catch (e) { /* egal */ }
+
+function werkzeug() {
+  const w = WERKZEUGE[wahl.art], einst = wahl[wahl.art];
+  const staerke = (w.staerken[einst.staerke] || w.staerken[1])[0];
+  return { art: wahl.art, staerke, farbe: w.farben ? (w.farben[einst.farbe] || w.farben[0])[0] : null };
+}
+
+function werkzeugeZeigen() {
+  try { localStorage.setItem("notenarchiv-werkzeug", JSON.stringify(wahl)); } catch (e) { /* egal */ }
+  const w = WERKZEUGE[wahl.art], einst = wahl[wahl.art];
+  $$("[data-art]").forEach(b => b.classList.toggle("aktiv", b.dataset.art === wahl.art));
+  const farben = $("[data-farben]");
+  farben.replaceChildren();
+  farben.hidden = !w.farben;
+  (w.farben || []).forEach(([f, name], i) => {
+    const b = text("button", null, "farbe" + (i === einst.farbe ? " aktiv" : ""));
+    b.type = "button";
+    b.title = name;
+    b.setAttribute("aria-label", name);
+    b.style.setProperty("--f", f);
+    b.addEventListener("click", e => { e.stopPropagation(); einst.farbe = i; werkzeugeZeigen(); });
+    farben.append(b);
+  });
+  const staerken = $("[data-staerken]");
+  staerken.replaceChildren();
+  w.staerken.forEach(([, name], i) => {
+    const b = text("button", null, "staerke" + (i === einst.staerke ? " aktiv" : ""));
+    b.type = "button";
+    b.title = name;
+    b.setAttribute("aria-label", name);
+    b.style.setProperty("--d", [6, 11, 18][i] + "px");
+    b.style.setProperty("--f", w.farben ? (w.farben[einst.farbe] || w.farben[0])[0] : "#999");
+    b.addEventListener("click", e => { e.stopPropagation(); einst.staerke = i; werkzeugeZeigen(); });
+    staerken.append(b);
+  });
+}
+$$("[data-art]").forEach(b => b.addEventListener("click", e => {
+  e.stopPropagation();
+  wahl.art = b.dataset.art;
+  werkzeugeZeigen();
+}));
+werkzeugeZeigen();
 
 function eigeneNotizen(sid, nr) {
   const aus = ausstehendeNotizen()[`${sid}:${nr}`];
@@ -407,13 +463,22 @@ function ebeneAnlegen(rahmen, i, nr) {
   stiftAnmelden(ebene);
 }
 
-function zeichneEbene(ebene) {
+function zeichneEbene(ebene, kreis = null) {
   const { ink } = ebene, ctx = ink.getContext("2d");
   ctx.clearRect(0, 0, ink.width, ink.height);
   ctx.globalAlpha = .55;                      // Notizen des Kollegen: etwas blasser, nur zum Ansehen
   fremdeNotizen(ebene.sid, ebene.nr).forEach(s => strichZeichnen(ctx, s, ink.width, ink.height));
   ctx.globalAlpha = 1;
   ebene.striche.forEach(s => strichZeichnen(ctx, s, ink.width, ink.height));
+  if (kreis) {                                // Radierer: zeigen, wie groß er ist
+    ctx.beginPath();
+    ctx.arc(kreis[0] / 10000 * ink.width, kreis[1] / 10000 * ink.height, kreis[2] / 10000 * ink.width, 0, 2 * Math.PI);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(0,0,0,.5)";
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 }
 
 function punkt(e, ink) {
@@ -422,29 +487,140 @@ function punkt(e, ink) {
           Math.round(Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) * 10000)];
 }
 
+// ---- Radieren. Koordinaten 0…10000; y wird mit ver = Höhe/Breite auf das Maß der Breite gebracht.
+// Punkte so dicht legen, dass der Radierer auch schnelle (lange) Strichstücke sicher trifft
+function verdichten(p, schritt, ver) {
+  const neu = [p[0], p[1]];
+  for (let i = 2; i < p.length; i += 2) {
+    const dx = p[i] - p[i - 2], dy = (p[i + 1] - p[i - 1]) * ver;
+    const n = Math.ceil(Math.hypot(dx, dy) / schritt);
+    for (let k = 1; k < n; k++) neu.push(Math.round(p[i - 2] + (p[i] - p[i - 2]) * k / n), Math.round(p[i - 1] + (p[i + 1] - p[i - 1]) * k / n));
+    neu.push(p[i], p[i + 1]);
+  }
+  return neu;
+}
+
+function nahe(s, x, y, rad, ver) {            // grober Vortest über den Rahmen des Strichs
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < s.p.length; i += 2) {
+    minX = Math.min(minX, s.p[i]); maxX = Math.max(maxX, s.p[i]);
+    minY = Math.min(minY, s.p[i + 1]); maxY = Math.max(maxY, s.p[i + 1]);
+  }
+  const r = rad + s.b * 5;
+  return x > minX - r && x < maxX + r && (y - minY) * ver > -r && (maxY - y) * ver > -r;
+}
+
+// teil = true: nur die berührten Stellen wegnehmen, der Rest des Strichs bleibt (in Stücken) erhalten
+function radieren(striche, x, y, rad, ver, teil) {
+  let geaendert = false;
+  const neu = [];
+  for (const s of striche) {
+    if (!nahe(s, x, y, rad, ver)) { neu.push(s); continue; }
+    const r = rad + s.b * 5;                  // auch den Rand eines dicken Strichs erwischen
+    const p = verdichten(s.p, Math.max(10, r / 3), ver);
+    const weg = i => Math.hypot(p[i] - x, (p[i + 1] - y) * ver) < r;
+    let getroffen = false;
+    for (let i = 0; i < p.length; i += 2) if (weg(i)) { getroffen = true; break; }
+    if (!getroffen) { neu.push(s); continue; }
+    geaendert = true;
+    if (!teil) continue;
+    let lauf = [];
+    for (let i = 0; i < p.length; i += 2) {
+      if (weg(i)) { if (lauf.length >= 4) neu.push({ ...s, p: lauf }); lauf = []; }
+      else lauf.push(p[i], p[i + 1]);
+    }
+    if (lauf.length >= 4) neu.push({ ...s, p: lauf });
+  }
+  return geaendert ? neu : null;
+}
+
+// ---- Zoomen und Verschieben mit zwei Fingern (im Zeichenmodus). Mit Stift: ein Finger verschiebt.
+let stiftGesehen = false;
+
+function zoomVon(rahmen) { return rahmen._zoom || { s: 1, tx: 0, ty: 0 }; }
+function zoomSetzen(rahmen, z) {
+  rahmen._zoom = z;
+  rahmen.style.transform = z.s > 1.001 ? `translate(${z.tx}px, ${z.ty}px) scale(${z.s})` : "";
+  if (z.s <= 1.001) rahmen._zoom = null;
+  $("[data-zoom-zurueck]").hidden = !$$(".seiten-rahmen").some(r => r._zoom);
+}
+function zoomZurueck() { $$(".seiten-rahmen").forEach(r => { if (r._zoom) zoomSetzen(r, { s: 1, tx: 0, ty: 0 }); }); }
+
 function stiftAnmelden(ebene) {
-  const { ink } = ebene;
-  let strich = null;
-  const radieren = (e) => {
-    const [x, y] = punkt(e, ink);
-    const rad = 180;
-    const vorher = ebene.striche.length;
-    ebene.striche = ebene.striche.filter(s => {
-      for (let i = 0; i < s.p.length; i += 2) if (Math.hypot(s.p[i] - x, (s.p[i + 1] - y) * ink.height / ink.width) < rad) return false;
-      return true;
-    });
-    if (ebene.striche.length !== vorher) { zeichneEbene(ebene); speichernSpaeter(ebene); }
-  };
+  const { ink } = ebene, rahmen = ink.parentElement;
+  const zeiger = new Map();                   // aktive Finger/Stifte: id -> {x, y, typ}
+  let strich = null;                          // laufender Strich oder "radierer"
+  let schritt = null;                         // {vorher}: Stand vor dem Schritt (für „Zurück“)
+  let geste = null;
+
+  const finger = () => [...zeiger.values()].filter(z => z.typ === "touch");
+  const mitte = f => [f.reduce((a, z) => a + z.x, 0) / f.length, f.reduce((a, z) => a + z.y, 0) / f.length];
+  const abstand = f => f.length > 1 ? Math.hypot(f[0].x - f[1].x, f[0].y - f[1].y) : 0;
+
+  function gesteStart() {
+    const f = finger(), z = zoomVon(rahmen), r = rahmen.getBoundingClientRect();
+    geste = { z0: z, m0: mitte(f), d0: abstand(f), n: f.length, L: r.left - z.tx, T: r.top - z.ty,
+              W: rahmen.offsetWidth, H: rahmen.offsetHeight, letzte: mitte(f) };
+  }
+  function gesteBewegen() {
+    const f = finger();
+    if (!f.length) return;
+    if (f.length !== geste.n) { gesteStart(); return; }
+    const m = mitte(f), d = abstand(f), g = geste;
+    const s = Math.min(6, Math.max(1, g.d0 && d ? g.z0.s * d / g.d0 : g.z0.s));
+    if (s <= 1.001) {                         // nicht gezoomt: zwei Finger scrollen eine hohe Seite
+      const blatt = rahmen.closest(".noten-blatt");
+      if (blatt) blatt.scrollTop -= m[1] - g.letzte[1];
+      g.letzte = m;
+      zoomSetzen(rahmen, { s: 1, tx: 0, ty: 0 });
+      return;
+    }
+    g.letzte = m;
+    // Der Punkt unter der Fingermitte bleibt unter den Fingern
+    const px = (g.m0[0] - g.L - g.z0.tx) / g.z0.s, py = (g.m0[1] - g.T - g.z0.ty) / g.z0.s;
+    let tx = m[0] - g.L - s * px, ty = m[1] - g.T - s * py;
+    tx = Math.min(0, Math.max(g.W * (1 - s), tx));
+    ty = Math.min(0, Math.max(g.H * (1 - s), ty));
+    zoomSetzen(rahmen, { s, tx, ty });
+  }
+
+  function aufgeben() {                       // ein Strich war begonnen, dann kam der zweite Finger
+    if (schritt) ebene.striche = schritt.vorher;
+    strich = null; schritt = null;
+    zeichneEbene(ebene);
+  }
+
+  function radierSchritt(e) {
+    const w = werkzeug(), [x, y] = punkt(e, ink), ver = ink.height / ink.width;
+    const neu = radieren(ebene.striche, x, y, w.staerke, ver, w.art === "radierer");
+    if (neu) ebene.striche = neu;
+    zeichneEbene(ebene, [x, y, w.staerke]);
+  }
+
   ink.addEventListener("pointerdown", e => {
     if (!el.classList.contains("zeichnen")) return;
     e.preventDefault();
-    ink.setPointerCapture(e.pointerId);
-    if (werkzeug.radierer) { strich = "radierer"; radieren(e); return; }
-    strich = { f: werkzeug.farbe, b: werkzeug.breite, p: punkt(e, ink) };
+    try { ink.setPointerCapture(e.pointerId); } catch (x) { /* manche Geräte: egal */ }
+    if (e.pointerType === "pen") stiftGesehen = true;
+    zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY, typ: e.pointerType });
+    if (e.pointerType === "touch" && (finger().length >= 2 || stiftGesehen || geste)) {
+      if (strich) aufgeben();
+      gesteStart();
+      return;
+    }
+    if (strich) return;
+    const w = werkzeug();
+    schritt = { vorher: ebene.striche.slice() };
+    if (w.art === "radierer" || w.art === "strichradierer") { strich = "radierer"; radierSchritt(e); return; }
+    strich = { f: w.farbe, b: w.staerke, p: punkt(e, ink) };
   });
+
   ink.addEventListener("pointermove", e => {
+    const z = zeiger.get(e.pointerId);
+    if (z) { z.x = e.clientX; z.y = e.clientY; }
+    if (geste) { if (z && z.typ === "touch") gesteBewegen(); return; }
     if (!strich) return;
-    if (strich === "radierer") { radieren(e); return; }
+    if (strich === "radierer") { radierSchritt(e); return; }
     const ereignisse = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     const ctx = ink.getContext("2d");
     for (const ev of ereignisse) {
@@ -456,17 +632,25 @@ function stiftAnmelden(ebene) {
     zeichneEbene(ebene);
     strichZeichnen(ctx, strich, ink.width, ink.height);
   });
-  const ende = () => {
-    if (strich && strich !== "radierer") {
-      ebene.striche.push(strich);
-      verlauf.push({ ebene, strich });
-      zeichneEbene(ebene);
+
+  const ende = e => {
+    zeiger.delete(e.pointerId);
+    if (geste) {
+      if (!finger().length) geste = null; else gesteStart();
+      return;
+    }
+    if (!strich) return;
+    if (strich !== "radierer") ebene.striche.push(strich);
+    if (schritt && JSON.stringify(schritt.vorher) !== JSON.stringify(ebene.striche)) {
+      verlauf.push({ ebene, vorher: schritt.vorher });
       speichernSpaeter(ebene);
     }
-    strich = null;
+    strich = null; schritt = null;
+    zeichneEbene(ebene);
   };
   ink.addEventListener("pointerup", ende);
   ink.addEventListener("pointercancel", ende);
+  ink.addEventListener("pointerleave", e => { if (strich === "radierer" && e.pointerType === "mouse") zeichneEbene(ebene); });
 }
 
 function speichernSpaeter(ebene) {
@@ -492,6 +676,7 @@ function stiftAus() {
   el.classList.remove("zeichnen");
   $("[data-werkzeuge]").hidden = true;
   $("[data-stift]").setAttribute("aria-pressed", "false");
+  zoomZurueck();
 }
 
 $("[data-stift]").addEventListener("click", e => {
@@ -499,23 +684,13 @@ $("[data-stift]").addEventListener("click", e => {
   el.classList.contains("zeichnen") ? stiftAus() : stiftAn();
 });
 $("[data-stift-aus]").addEventListener("click", e => { e.stopPropagation(); stiftAus(); });
-$$("[data-farbe]").forEach(b => b.addEventListener("click", e => {
-  e.stopPropagation();
-  werkzeug = { farbe: b.dataset.farbe, breite: +b.dataset.breite, radierer: false };
-  $$("[data-werkzeuge] button").forEach(x => x.classList.toggle("aktiv", x === b));
-}));
-$("[data-radierer]").addEventListener("click", e => {
-  e.stopPropagation();
-  werkzeug = { ...werkzeug, radierer: true };
-  $$("[data-werkzeuge] button").forEach(x => x.classList.toggle("aktiv", x === e.currentTarget));
-});
+$("[data-zoom-zurueck]").addEventListener("click", e => { e.stopPropagation(); zoomZurueck(); });
 $("[data-rueckgaengig]").addEventListener("click", e => {
   e.stopPropagation();
   while (verlauf.length) {
-    const { ebene, strich } = verlauf.pop();
-    const i = ebene.striche.indexOf(strich);
-    if (i >= 0 && [...ebenen.values()].includes(ebene)) {
-      ebene.striche.splice(i, 1);
+    const { ebene, vorher } = verlauf.pop();
+    if ([...ebenen.values()].includes(ebene)) {
+      ebene.striche = vorher;
       zeichneEbene(ebene);
       speichernSpaeter(ebene);
       return;

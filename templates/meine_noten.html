@@ -43,15 +43,18 @@
         <select data-vertretung aria-label="Für wen spielst du?"><option value="">– ich selbst –</option></select></label>
     </div>
     <div class="leiste-zeile werkzeuge" data-werkzeuge hidden>
-      <span class="hinweis">Schreiben:</span>
-      <button type="button" data-farbe="#222" data-breite="2.2" class="aktiv" title="Bleistift">✎ Schwarz</button>
-      <button type="button" data-farbe="#c62828" data-breite="2.2" title="Rot">✎ Rot</button>
-      <button type="button" data-farbe="#1565c0" data-breite="2.2" title="Blau">✎ Blau</button>
-      <button type="button" data-farbe="rgba(255,213,0,.45)" data-breite="12" title="Textmarker">▬ Marker</button>
-      <button type="button" data-radierer title="Striche wegwischen">⌫ Radierer</button>
-      <button type="button" data-rueckgaengig title="Letzten Strich zurücknehmen">↶ Zurück</button>
+      <div class="werkzeug-gruppe" role="group" aria-label="Werkzeug">
+        <button type="button" data-art="stift" title="Stift">✎ Stift</button>
+        <button type="button" data-art="marker" title="Textmarker">▬ Marker</button>
+        <button type="button" data-art="radierer" title="Radiert nur den Teil eines Strichs, über den du wischst">⌫ Radierer</button>
+        <button type="button" data-art="strichradierer" title="Löscht jeden berührten Strich ganz">✕ Ganzer Strich</button>
+      </div>
+      <div class="werkzeug-gruppe" role="group" aria-label="Farbe" data-farben></div>
+      <div class="werkzeug-gruppe" role="group" aria-label="Stärke" data-staerken></div>
+      <button type="button" data-rueckgaengig title="Letzten Schritt zurücknehmen">↶ Zurück</button>
+      <button type="button" data-zoom-zurueck hidden title="Zoom zurücksetzen">⤾ 100 %</button>
       <button type="button" class="primaer" data-stift-aus>Fertig</button>
-      <small class="hinweis">Nur du siehst deine Notizen (und wer dich vertritt) – im Archiv bleiben die Noten sauber.</small>
+      <small class="hinweis">Mit zwei Fingern zoomen und verschieben. Nur du siehst deine Notizen (und wer dich vertritt) – im Archiv bleiben die Noten sauber.</small>
     </div>
     <div class="inhalt-panel" data-inhalt-panel hidden>
       <input type="search" data-suche placeholder="Stück suchen (Titel, Komponist) …" aria-label="Stück suchen">

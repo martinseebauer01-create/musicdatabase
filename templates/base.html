@@ -37,8 +37,19 @@
   <div class="ich">
     <span>{{ current_user.name }} <small>({{ ROLLEN[current_user.rolle] }})</small></span>
     <a href="{{ url_for('passwort') }}">Passwort</a>
-    <form method="post" action="{{ url_for('abmelden') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link">Abmelden</button></form>
+    <form method="post" action="{{ url_for('abmelden') }}" data-abmelden><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link">Abmelden</button></form>
   </div>
+  <script>
+    // Vor dem Abmelden nachfragen (läuft vor dem Aufräumen in offline.js)
+    document.querySelector("[data-abmelden]").addEventListener("submit", e => {
+      let offen = 0;
+      try { offen = Object.keys(JSON.parse(localStorage.getItem("notenarchiv-notizen-ausstehend") || "{}")).length; } catch (x) { /* egal */ }
+      const text = "Möchtest du dich wirklich abmelden?" + (offen
+        ? `\n\nAchtung: ${offen === 1 ? "Eine Notizseite ist" : offen + " Notizseiten sind"} noch nicht hochgeladen und ${offen === 1 ? "geht" : "gehen"} verloren. Verbinde dich besser zuerst mit dem Internet.`
+        : "\n\nDie auf diesem Gerät gespeicherten Noten werden dabei gelöscht und beim nächsten Anmelden neu geladen.");
+      if (!confirm(text)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    });
+  </script>
   {% endif %}
 </header>
 <div class="band"></div>

@@ -68,8 +68,12 @@ dort einen neuen Standard fest, gilt wieder seiner. Auch **Drucken** nimmt die g
 Gabriel = Posaune). Fehlt Gabriel, wählt Martin im Auswahlmenü **Vertretung** „für Gabriel“ – beim Blättern erscheint dann
 in jedem Stück Gabriels Stimme. In der Stimmenauswahl (auch im Auftritt) steht, wer welche Stimme spielt, z. B. „2. Posaune (Gabriel)“.
 
-**Handschriftliche Notizen:** ✏️ *Notizen* schaltet den Stift ein (Finger oder Eingabestift): Schwarz, Rot, Blau,
-Textmarker, Radierer, Zurück. Notizen gehören dem Musikanten, nicht dem Archiv – die Noten im Archiv bleiben sauber.
+**Handschriftliche Notizen:** ✏️ *Notizen* schaltet den Stift ein (Finger oder Eingabestift). Werkzeuge:
+*Stift* (Schwarz, Rot, Blau, Grün), *Marker* (Gelb, Grün, Pink, Blau, Orange) – beide in drei Stärken –,
+*Radierer* (nimmt nur den Teil eines Strichs weg, über den man wischt; der Rest bleibt) und *Ganzer Strich* (löscht
+jeden berührten Strich vollständig), beide Radierer in drei Größen. *Zurück* nimmt jeden Schritt zurück, auch Radieren.
+Mit **zwei Fingern** zoomt und verschiebt man beim Schreiben (mit Eingabestift genügt ein Finger); *100 %* setzt den Zoom
+zurück. Notizen gehören dem Musikanten, nicht dem Archiv – die Noten im Archiv bleiben sauber.
 Sehen kann sie nur er selbst und, **nur zum Ansehen** (blasser), wer ihn vertritt. Ohne Internet geschriebene Notizen
 werden nachgereicht, sobald wieder Verbindung besteht.
 

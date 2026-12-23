@@ -405,3 +405,17 @@ table.zustand small { color: var(--grau); }
 .mappe-modus .schnellsuche { position: static; }
 .mappe-modus .schnell-treffer { top: 100%; left: 0; right: 0; width: auto; max-height: 60vh;
   border-radius: 0 0 6px 6px; border-left: 0; border-right: 0; font-size: 1.05rem; }
+/* Zeichenwerkzeuge: Werkzeug, Farbe (runde Tupfer), Stärke (Punkte) */
+.werkzeug-gruppe { display: inline-flex; align-items: center; gap: .25rem; padding: .15rem;
+  border: 1px solid #ddd; border-radius: 8px; background: #fafafa; }
+.werkzeug-gruppe[hidden] { display: none; }
+.werkzeuge button.farbe { width: 2rem; height: 2rem; padding: 0; border-radius: 50%; border: 2px solid #fff;
+  background: var(--f); box-shadow: 0 0 0 1px #bbb; }
+.werkzeuge button.farbe.aktiv { box-shadow: 0 0 0 3px #4f8a35; background: var(--f); }
+.werkzeuge button.staerke { width: 2rem; height: 2rem; padding: 0; display: inline-flex; align-items: center;
+  justify-content: center; background: #fff; }
+.werkzeuge button.staerke::after { content: ""; width: var(--d); height: var(--d); border-radius: 50%; background: var(--f); }
+.werkzeuge button.staerke.aktiv { background: #e3f0da; border-color: #4f8a35; color: inherit; }
+/* Zoomen beim Zeichnen: vom linken oberen Eck aus skalieren */
+.streifen .seiten-rahmen { transform-origin: 0 0; }
+.zeichnen .streifen .noten-blatt { overflow-x: hidden; }
