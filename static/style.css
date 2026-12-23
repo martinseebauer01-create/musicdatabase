@@ -291,3 +291,57 @@ table.zustand small { color: var(--grau); }
 .ampel-nav.gelb { color: #ffd34d; }
 .ampel-nav.rot { color: #ffb3a8; }
 .meldung.gelb { background: #fff6dc; border-color: #f0d68a; color: var(--gelb); }
+
+/* Meine Noten: Mappen wie echte Notenmappen */
+.mappen-gitter { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 1rem; }
+.mappe-karte { margin: 0; display: flex; flex-direction: column; gap: .5rem; }
+.mappe-oeffnen { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; width: 100%; text-align: left;
+  padding: 1rem; border: 1px solid var(--linie); border-left: 6px solid #68a94a; border-radius: 6px;
+  background: linear-gradient(135deg, #fbfaf6, #f1efe6); cursor: pointer; font: inherit; color: inherit; margin: 0; }
+.mappe-oeffnen:hover, .mappe-oeffnen:focus-visible { background: #eef5e8; }
+.mappe-oeffnen b { font-size: 1.25rem; }
+.mappe-oeffnen small { color: var(--grau); }
+.mappe-symbol { font-size: 1.6rem; line-height: 1; }
+.mappe-karte details { font-size: .9rem; }
+.mappe-karte details label { display: block; margin: .5rem 0 .2rem; }
+
+.notenansicht.vollbild.mappe-modus { display: flex; flex-direction: column; }
+.mappe-modus.vollbild .noten-leiste { position: relative; transform: none; display: none; flex: none; flex-direction: column;
+  align-items: stretch; gap: .35rem; padding: .4rem .6rem; }
+.mappe-modus.vollbild.zeige-leiste .noten-leiste { display: flex; }
+.mappe-modus.vollbild .noten-seiten { flex: 1 1 auto; height: auto; min-height: 0; }
+.mappe-modus .leiste-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+.mappe-modus .leiste-zeile .knoepfe { margin-left: auto; }
+.mappe-modus .noten-leiste button { padding: .35rem .7rem; }
+.mappe-modus .noten-leiste .inline-label { margin: 0; display: inline-flex; align-items: center; gap: .35rem; font-size: .9rem; }
+.mappe-modus .noten-leiste select { min-width: 9rem; padding: .3rem .4rem; }
+.titel-knopf { background: none; border: 0; font: inherit; text-align: left; cursor: pointer; padding: .2rem .3rem; color: inherit; }
+.titel-knopf b { font-size: 1.2rem; }
+.titel-knopf small { color: var(--grau); }
+.mappe-modus .noten-leiste button[aria-pressed="true"], .werkzeuge button.aktiv { background: #68a94a; color: #fff; border-color: #4f8a35; }
+.werkzeuge { background: #f6f8f3; border-radius: 6px; padding: .3rem .5rem; }
+.inhalt-panel { position: absolute; top: 100%; left: .5rem; z-index: 5; width: min(34rem, calc(100% - 1rem));
+  max-height: 70vh; overflow: auto; background: #fff; border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.25); padding: .6rem; }
+.inhalt-panel input { width: 100%; margin: 0 0 .4rem; }
+.inhalt-panel ol { margin: 0; padding-left: 2.2rem; }
+.inhalt-panel li button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 4px;
+  padding: .4rem .3rem; font: inherit; color: inherit; cursor: pointer; margin: 0; }
+.inhalt-panel li button:hover, .inhalt-panel li button.aktiv { background: #eef5e8; }
+.inhalt-panel li small { color: var(--grau); }
+.vertretung .noten-leiste { border-top: 4px solid #e0a100; }
+.rand-hinweis { position: absolute; left: 50%; bottom: 2rem; transform: translateX(-50%); z-index: 6; padding: .5rem 1rem;
+  border-radius: 2rem; background: rgba(0,0,0,.7); color: #fff; pointer-events: none; }
+
+/* Handschriftliche Notizen über den Noten */
+.seiten-rahmen { position: relative; }
+.notiz-ebene { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.zeichnen .notiz-ebene { pointer-events: auto; touch-action: none; cursor: crosshair; }
+.zeichnen .noten-seiten { overflow-x: hidden; }
+.inhalt-panel li.hinweis { list-style: none; margin-left: -1.5rem; }
+@media (max-width: 640px) {
+  .mappe-modus .lang, .mappe-modus [data-wahl-info] { display: none; }
+  .mappe-modus .leiste-zeile .knoepfe { margin-left: 0; }
+  .mappe-modus .noten-leiste select { min-width: 0; max-width: 10.5rem; }
+  .mappe-modus .noten-leiste button { padding: .3rem .55rem; }
+  .titel-knopf b { font-size: 1rem; }
+}

@@ -1,7 +1,7 @@
 // Service Worker des Notenarchivs: hält die Stimmen eines Musikanten offline bereit.
 // Was gespeichert wird, entscheidet offline.js (Abgleich mit /offline/daten.json);
 // hier wird nur beantwortet, woher eine Anfrage kommt: Netz oder Gerätespeicher.
-const APP = "notenarchiv-app-v1";       // Offline-Seite, Stil, Skripte, PDF.js, Datenliste
+const APP = "notenarchiv-app-v1";       // Mappen-Ansicht, Stil, Skripte, PDF.js, Datenliste
 const NOTEN = "notenarchiv-noten";      // die PDF-Dateien der eigenen Stimmen
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -41,8 +41,8 @@ self.addEventListener("fetch", e => {
   if (!hier) return;
   // Seiten: Netz; ohne Verbindung die gespeicherte Offline-Ansicht
   if (anfrage.mode === "navigate") {
-    e.respondWith(mitZeitlimit(fetch(anfrage), 10000).catch(async () =>
-      (await caches.match(url.pathname, { ignoreSearch: true })) || ausSpeicher("/offline")));
+    e.respondWith(mitZeitlimit(fetch(anfrage), 6000).catch(async () =>
+      (await caches.match(url.pathname, { ignoreSearch: true })) || ausSpeicher("/meine-noten")));
     return;
   }
   // Die Datenliste geht immer ans Netz: Ein Abgleich darf nur gelingen, wenn der Server erreichbar ist

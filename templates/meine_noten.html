@@ -1,81 +1,60 @@
 {% extends "base.html" %}
 {% block titel %}Meine Noten{% endblock %}
 {% block inhalt %}
-<h1>Meine Noten</h1>
-<p class="hinweis">Deine Instrumente: <b>{{ instrumente|join(', ') if instrumente else 'noch keine zugeordnet – bitte beim Archivar melden' }}</b>.
-  Gibt es in einem Stück mehrere passende Stimmen (z.B. 1., 2., 3. Posaune), wähle deine aus –
-  beim nächsten Mal wird dieselbe Stimme angezeigt.</p>
-
-<div class="karte offline-karte" data-offline-status hidden>
+{# Eine Ansicht für online und offline: die Daten kommen aus dem Gerätespeicher und werden bei Verbindung
+   mit dem Server abgeglichen (static/mappe.js, static/offline.js). #}
+<div data-liste-ansicht>
   <div class="zeile">
-    <div><b>📥 Offline-Noten</b> <span data-offline-text>werden vorbereitet …</span></div>
-    <a class="knopf" href="{{ url_for('offline') }}">Offline-Noten anzeigen</a>
+    <h1>Meine Noten</h1>
+    <span class="etikett gelb" data-netz hidden>○ offline</span>
   </div>
-  <p class="hinweis">Deine Stimmen aus allen Mappen sind auf diesem Gerät gespeichert und funktionieren auch ohne Internet.
-    Bei jeder Verbindung wird geprüft, ob sich etwas geändert hat. Tipp: Im Browser-Menü „Zum Startbildschirm hinzufügen“
-    bzw. „App installieren“ – dann startet das Notenarchiv wie eine App.</p>
+  <p class="hinweis">Deine Instrumente: <b data-instrumente>{{ instrumente|join(', ') if instrumente else 'noch keine zugeordnet – bitte beim Archivar melden' }}</b>.
+    Wähle eine Mappe – dann blätterst du darin wie in deiner echten Notenmappe.</p>
+  <div data-mappen><p class="hinweis">Mappen werden geladen …</p></div>
+  <p class="hinweis" data-stand></p>
 </div>
 
-{% if not mappen %}
-  <div class="karte leer">Für dich ist noch keine Mappe freigegeben.</div>
-{% endif %}
-{% for e in mappen %}{% set m = e.m %}
-<section class="karte" id="mappe{{ m.id }}">
-  <div class="zeile">
-    <h2>{{ m.name }}{% if m.beschreibung %} <small>{{ m.beschreibung }}</small>{% endif %}
-      {% if m.eigene or m.zugewiesen %}<span class="etikett">deine Stimme: {{ m.eigene or m.zugewiesen }}</span>{% endif %}</h2>
-    <a class="knopf" href="{{ url_for('mappe_zip', mid=m.id) }}">Alle als ZIP</a>
-  </div>
-
-  <div class="mappe-einstellungen">
-    {% if e.optionen %}
-    <form method="post" action="{{ url_for('eigene_standardstimme', mid=m.id) }}" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <label class="inline-label">Meine Stimme in dieser Mappe
-        <select name="stimme" onchange="this.form.submit()">
-          <option value="">{{ 'wie vorgesehen: ' ~ m.zugewiesen if m.zugewiesen else 'wie vorgesehen' }}</option>
-          {% for o in e.optionen %}<option {{ 'selected' if o == m.eigene }}>{{ o }}</option>{% endfor %}
-        </select>
-      </label>
-      <noscript><button>Übernehmen</button></noscript>
-      {% if m.eigene %}<span class="etikett gelb" title="Du hast deine Stimme selbst geändert (z.B. mit jemandem getauscht)">getauscht</span>{% endif %}
-    </form>
-    {% endif %}
-    {% if e.kollegen %}
-    <div class="register">
-      <span class="hinweis">Mein Register – jemand fehlt? Seine Stimmen mit einem Klick:</span>
-      {% for k in e.kollegen %}
-        <a class="knopf" href="{{ url_for('einspringen', mid=m.id, uid=k.id) }}">Für {{ k.name }} spielen{% if k.stimme %} <small>({{ k.stimme }})</small>{% endif %}</a>
-      {% endfor %}
-    </div>
-    {% endif %}
-  </div>
-
-  <ol class="mappenliste">
-  {% for st, kandidaten, gewaehlt in e.stuecke %}
-    <li id="st{{ st.id }}">
-      <div><b>{{ st.titel }}</b> <small>{{ st.komponist }}{% if st.arrangeur %} · arr. {{ st.arrangeur }}{% endif %}</small></div>
-      <div class="aktionen">
-        {% if not kandidaten %}
-          <span class="hinweis">keine Stimme für dich vorhanden</span>
-        {% else %}
-          {% if kandidaten|length > 1 %}
-          <form method="post" action="{{ url_for('stimme_waehlen') }}" class="inline stimmwahl">
-            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-            <input type="hidden" name="stueck_id" value="{{ st.id }}">
-            <select name="stimme_id" onchange="this.form.submit()" aria-label="Stimme wählen">
-              {% for k in kandidaten %}{% set wer = e.wer.get((st.id, k.id)) %}<option value="{{ k.id }}" {{ 'selected' if k.id == gewaehlt.id }}>{{ k.stimme }}{% if wer %} ({{ wer|join(', ') }}){% endif %}</option>{% endfor %}
-            </select>
-            <noscript><button>Wählen</button></noscript>
-          </form>
-          {% endif %}
-          <a class="knopf primaer" href="{{ url_for('stimme_pdf', sid=gewaehlt.id) }}" target="_blank">{{ gewaehlt.stimme }} öffnen</a>
-          {% if gewaehlt.musicxml %}<a class="link" href="{{ url_for('stimme_musicxml', sid=gewaehlt.id) }}" title="Zum Bearbeiten in MuseScore &amp; Co.">MusicXML</a>{% endif %}
-        {% endif %}
+<div id="noten" class="notenansicht mappe-modus" hidden>
+  <div class="noten-leiste">
+    <div class="leiste-zeile">
+      <button type="button" data-zur-liste title="Zurück zu den Mappen">☰</button>
+      <button type="button" class="titel-knopf" data-inhalt-auf title="Inhalt der Mappe und Suche">
+        <b data-titel></b> <small data-nr></small> ▾</button>
+      <span class="etikett gelb" data-netz hidden>○ offline</span>
+      <div class="knoepfe">
+        <button type="button" data-stueck="-1" title="vorheriges Stück">◀<span class="lang"> Stück</span></button>
+        <button type="button" data-stueck="1" title="nächstes Stück"><span class="lang">Stück </span>▶</button>
+        <button type="button" data-blaettern="-1" title="vorherige Seite">‹</button>
+        <button type="button" data-blaettern="1" title="nächste Seite">›</button>
+        <button type="button" data-stift aria-pressed="false" title="Mit Finger oder Stift auf die Noten schreiben">✏️<span class="lang"> Notizen</span></button>
+        <button type="button" data-echtes-vollbild title="Vollbild ein/aus">⛶</button>
       </div>
-    </li>
-  {% endfor %}
-  </ol>
-</section>
-{% endfor %}
+    </div>
+    <div class="leiste-zeile">
+      <label class="inline-label"><span class="lang">Stimme</span> <select data-wahl aria-label="Stimme für dieses Stück"></select></label>
+      <small class="hinweis" data-wahl-info></small>
+      <a class="link" data-musicxml hidden title="Zum Bearbeiten in MuseScore &amp; Co.">MusicXML</a>
+      <label class="inline-label" data-vertretung-feld hidden><span class="lang">Vertretung</span>
+        <select data-vertretung aria-label="Für wen spielst du?"><option value="">– ich selbst –</option></select></label>
+    </div>
+    <div class="leiste-zeile werkzeuge" data-werkzeuge hidden>
+      <span class="hinweis">Schreiben:</span>
+      <button type="button" data-farbe="#222" data-breite="2.2" class="aktiv" title="Bleistift">✎ Schwarz</button>
+      <button type="button" data-farbe="#c62828" data-breite="2.2" title="Rot">✎ Rot</button>
+      <button type="button" data-farbe="#1565c0" data-breite="2.2" title="Blau">✎ Blau</button>
+      <button type="button" data-farbe="rgba(255,213,0,.45)" data-breite="12" title="Textmarker">▬ Marker</button>
+      <button type="button" data-radierer title="Striche wegwischen">⌫ Radierer</button>
+      <button type="button" data-rueckgaengig title="Letzten Strich zurücknehmen">↶ Zurück</button>
+      <button type="button" class="primaer" data-stift-aus>Fertig</button>
+      <small class="hinweis">Nur du siehst deine Notizen (und wer dich vertritt) – im Archiv bleiben die Noten sauber.</small>
+    </div>
+    <div class="inhalt-panel" data-inhalt-panel hidden>
+      <input type="search" data-suche placeholder="Stück suchen (Titel, Komponist) …" aria-label="Stück suchen">
+      <ol data-inhalt-liste></ol>
+    </div>
+  </div>
+  <div class="noten-seiten" aria-live="polite"></div>
+</div>
+
+<script type="module" src="{{ url_for('static', filename='mappe.js') }}"></script>
 {% endblock %}

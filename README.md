@@ -11,7 +11,7 @@ Musikanten verteilen – jeder sieht nur seine eigene Stimme.
 | **Administrator** | Benutzer anlegen, Rollen vergeben, Passwörter zurücksetzen, **Instrumente** verwalten (hinzufügen, löschen, Reihenfolge), den **Papierkorb** endgültig leeren, den **Server-Zustand** ansehen – plus alles, was der Archivar darf |
 | **Archivar** | PDFs einlesen, erkannte Daten prüfen und bearbeiten, Noten herunterladen/exportieren, Mappen zusammenstellen und für Musikanten freigeben, Musikanten ihre Stimmen zuordnen, Gelöschtes aus dem Papierkorb zurückholen |
 | **Kapellmeister** | sieht alle Mappen mit allen Stimmen, vor allem die **Partitur** (Direktion); steuert den **Auftritt**; kann sonst nichts ändern |
-| **Musikant** | hat ein oder mehrere Instrumente (z. B. Posaune); sieht in freigegebenen Mappen nur Stimmen dieser Instrumente, wählt seine (1./2./3. Posaune …) – die Wahl bleibt je Stück gespeichert; kann seine Stimme je Mappe selbst tauschen und für fehlende Kollegen aus seinem Register einspringen; hat seine Stimmen **offline** am Gerät |
+| **Musikant** | hat ein oder mehrere Instrumente (z. B. Posaune); sieht in freigegebenen Mappen nur Stimmen dieser Instrumente, blättert darin wie in einer echten Mappe, wählt je Stück seine Stimme (auch registerübergreifend), schreibt eigene Notizen hinein, vertritt fehlende Kollegen aus seinem Register; hat seine Stimmen **offline** am Gerät |
 
 **Passwörter:** Wer vom Administrator angelegt wird (oder ein neues Passwort von ihm bekommt), muss beim ersten
 Anmelden ein eigenes Passwort vergeben, bevor er etwas anderes öffnen kann. In der Benutzerliste steht bis dahin „Startpasswort“.
@@ -45,22 +45,32 @@ Bildschirmbreite (höhere Seiten scrollen nach unten); bei mehrseitigen Stücken
 Rechts tippen = weiter, links = zurück, Mitte = Leiste; Pfeiltasten/Blätterpedale gehen auch.
 Das Vollbild bleibt beim Stückwechsel erhalten, und der Bildschirm bleibt (wo der Browser es erlaubt) an.
 
-**Stimmen tauschen:** Unter „Meine Noten“ stellt jeder Musikant je Mappe *Meine Stimme in dieser Mappe* ein
-(z. B. 2. statt 1. Posaune, wenn zwei tauschen). Das gilt für alle Stücke der Mappe, die der Archivar nicht einzeln
-anders festgelegt hat. Der Archivar sieht das in der **Besetzung** („selbst gewählt“); legt er dort einen neuen
-Standard fest, gilt wieder seiner. Auch **Drucken** nimmt die getauschte Stimme.
+**Meine Noten – wie eine echte Notenmappe:** Der Musikant wählt eine Mappe und blättert darin: nur die Notenseiten,
+Seite für Seite (wischen, links/rechts tippen, Pfeiltasten, Blätterpedal). Über die letzte Seite hinaus geht es ins nächste
+Stück; ◀/▶ springen ganze Stücke. Ein Tipp auf den Titel öffnet das **Inhaltsverzeichnis mit Suche** (Titel, Komponist;
+Taste „/“). Die Mappe merkt sich, wo man zuletzt war. Mitte tippen blendet die Leiste aus.
 
-**Register / Einspringen:** Musikanten mit demselben Instrument in derselben Mappe bilden ein Register
-(z. B. Martin, Maximilian und Gabriel = Posaune). Fehlt Gabriel, tippt Martin bei der Mappe auf **„Für Gabriel spielen“**
-und bekommt alle Stimmen, die Gabriel in dieser Mappe spielt, auf einen Blick – seine eigene Wahl bleibt unverändert.
-In den Stimmenlisten (auch im Auftritt) steht dazu, wer welche Stimme spielt, z. B. „2. Posaune (Gabriel)“.
+**Stimme je Stück / Stimmen tauschen:** In der Leiste wählt der Musikant für jedes Stück seine Stimme – aus allen seinen
+Registern (z. B. Martin: 1. Posaune, 2. Posaune oder 1. Tenorhorn). Die Wahl bleibt für dieses Stück gespeichert und wird
+offline vorgehalten. Unter *Einstellungen* bei der Mappe gibt es zusätzlich eine Standard-Stimme für die ganze Mappe
+(z. B. 2. statt 1. Posaune, wenn zwei tauschen). Der Archivar sieht das in der **Besetzung** („selbst gewählt“); legt er
+dort einen neuen Standard fest, gilt wieder seiner. Auch **Drucken** nimmt die getauschte Stimme.
 
-**Offline-Noten (Web-App):** Bei jedem Besuch mit Internet speichert das Tablet/Handy eines Musikanten seine
-zugewiesene Stimme aus jeder freigegebenen Mappe und gleicht sie ab (neue laden, geänderte ersetzen, entfernte löschen).
-Ohne Verbindung öffnet sich automatisch die **Offline-Ansicht** mit Mappen, Stücken, Vollbild und Blättern.
-Alle anderen Stimmen gibt es weiterhin online. Über „Zum Startbildschirm hinzufügen“ / „App installieren“ startet das
-Notenarchiv wie eine App. Beim **Abmelden** werden die gespeicherten Noten vom Gerät gelöscht.
-Voraussetzung: Aufruf über **https** (z. B. Tailscale-Funnel-Adresse) – über `http://192.168…` erlauben Browser das nicht.
+**Vertretung:** Musikanten mit demselben Instrument in derselben Mappe bilden ein Register (z. B. Martin, Maximilian und
+Gabriel = Posaune). Fehlt Gabriel, wählt Martin im Auswahlmenü **Vertretung** „für Gabriel“ – beim Blättern erscheint dann
+in jedem Stück Gabriels Stimme. In der Stimmenauswahl (auch im Auftritt) steht, wer welche Stimme spielt, z. B. „2. Posaune (Gabriel)“.
+
+**Handschriftliche Notizen:** ✏️ *Notizen* schaltet den Stift ein (Finger oder Eingabestift): Schwarz, Rot, Blau,
+Textmarker, Radierer, Zurück. Notizen gehören dem Musikanten, nicht dem Archiv – die Noten im Archiv bleiben sauber.
+Sehen kann sie nur er selbst und, **nur zum Ansehen** (blasser), wer ihn vertritt. Ohne Internet geschriebene Notizen
+werden nachgereicht, sobald wieder Verbindung besteht.
+
+**Online und offline ohne Umschalten:** Das Tablet/Handy speichert bei jeder Verbindung die eigene Stimme jedes Stücks
+aller freigegebenen Mappen und gleicht sie ab. Die Ansicht ist mit und ohne Internet dieselbe; ohne Verbindung erscheint
+nur ein kleines „offline“. Andere Stimmen (z. B. für eine Vertretung) gibt es nur online. Über „Zum Startbildschirm
+hinzufügen“ / „App installieren“ startet das Notenarchiv wie eine App. Beim **Abmelden** werden die gespeicherten Noten vom
+Gerät gelöscht. Voraussetzung: Aufruf über **https** (z. B. Tailscale-Funnel-Adresse) – über `http://192.168…` erlauben
+Browser das nicht.
 
 **Server-Zustand (nur Administrator):** Der Reiter **Server** zeigt mit Ampel Speicherplatz, letzte Sicherung,
 Festplatten-Gesundheit, Arbeitsspeicher, Prozessorlast, Temperatur, Neustart/Updates, Laufzeit, Programmversion,

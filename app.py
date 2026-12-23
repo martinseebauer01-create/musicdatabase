@@ -138,6 +138,13 @@ CREATE TABLE IF NOT EXISTS mappe_freigaben(
   mappe_id INTEGER NOT NULL REFERENCES mappen(id) ON DELETE CASCADE,
   benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
   PRIMARY KEY(mappe_id, benutzer_id));
+CREATE TABLE IF NOT EXISTS notizen(
+  benutzer_id INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
+  stimme_id INTEGER NOT NULL REFERENCES stimmen(id) ON DELETE CASCADE,
+  seite INTEGER NOT NULL,
+  striche TEXT NOT NULL,
+  zeit REAL NOT NULL,
+  PRIMARY KEY(benutzer_id, stimme_id, seite));
 """
 
 
@@ -325,14 +332,14 @@ def _vorab():
     if request.endpoint in ("static", "service_worker", "manifest"):
         return
     if request.method == "POST":
-        token = request.form.get("csrf", "")
+        token = request.form.get("csrf", "") or request.headers.get("X-CSRF", "")
         if not token or not secrets.compare_digest(token, session.get("csrf", "")):
             abort(400, "Ungültiges Formular – bitte Seite neu laden.")
     if request.endpoint != "einrichten" and eins("SELECT COUNT(*) n FROM benutzer")["n"] == 0:
         return redirect(url_for("einrichten"))
     if (current_user.is_authenticated and current_user.passwort_aendern
             and request.endpoint not in ("passwort", "abmelden")):
-        if request.endpoint in ("auftritt_status", "offline_daten"):
+        if request.endpoint in ("auftritt_status", "offline_daten", "notiz_speichern"):
             abort(403)
         flash("Bitte vergib zuerst ein eigenes Passwort.", "fehler")
         return redirect(url_for("passwort"))
@@ -1885,16 +1892,8 @@ def meine_noten():
                                 "partitur": [s for s in stimmen if ist_partitur(s["stimme"])]})
             mappen.append((m, stuecke))
         return render_template("kapellmeister.html", mappen=mappen)
-    liste = []
-    tags = current_user.instrumente()
-    for m in alle("""SELECT m.*, f.stimme AS zugewiesen, f.eigene_stimme AS eigene FROM mappen m
-                     JOIN mappe_freigaben f ON f.mappe_id=m.id
-                     WHERE f.benutzer_id=? ORDER BY m.name COLLATE NOCASE""", current_user.id):
-        kollegen = register_kollegen(current_user.id, m["id"])
-        liste.append({"m": m, "stuecke": musikant_stimmen_in_mappe(current_user, m["id"]),
-                      "optionen": vorgabe_optionen(tags, m["id"]), "kollegen": kollegen,
-                      "wer": wer_spielt(kollegen, m["id"])})
-    return render_template("meine_noten.html", mappen=liste, instrumente=tags)
+    # Die Ansicht holt ihre Daten selbst (offline_daten) – so funktioniert sie mit und ohne Internet gleich
+    return render_template("meine_noten.html", instrumente=current_user.instrumente())
 
 
 def register_kollegen(uid, mappe_id):
@@ -1940,6 +1939,8 @@ def eigene_standardstimme(mid):
     db().execute("""DELETE FROM stimmen_wahl WHERE benutzer_id=? AND stueck_id IN
                     (SELECT stueck_id FROM mappe_stuecke WHERE mappe_id=?)""", (current_user.id, mid))
     db().commit()
+    if request.form.get("zurueck") == "json":
+        return jsonify({"ok": True})
     flash(f"Deine Stimme in dieser Mappe: {neu}." if neu else
           "Deine Stimme ist wieder die vom Archivar vorgesehene.", "ok")
     return redirect(url_for("meine_noten") + f"#mappe{mid}")
@@ -1948,51 +1949,121 @@ def eigene_standardstimme(mid):
 @app.route("/meine-noten/mappe/<int:mid>/fuer/<int:uid>")
 @login_required
 def einspringen(mid, uid):
-    """Ein Kollege aus dem Register fehlt: alle seine Stimmen der Mappe auf einen Blick."""
+    """Ein Kollege aus dem Register fehlt: die Mappe mit seinen Stimmen öffnen."""
     if not eins("SELECT 1 FROM mappe_freigaben WHERE mappe_id=? AND benutzer_id=?", mid, current_user.id):
         abort(403)
     kollege = next((k for k in register_kollegen(current_user.id, mid) if k["id"] == uid), None)
     if not kollege:
         abort(403)
-    m = eins("SELECT * FROM mappen WHERE id=?", mid)
-    eigene = set(current_user.instrumente())
-    tags = benutzer_instrumente(uid)
-    zeilen = []
-    for st in mappe_stuecke(mid):
-        _, gew = musikant_auswahl(uid, st["id"], tags, mid)
-        zeilen.append((st, gew if gew and familie(gew["stimme"]) in eigene else None))
-    return render_template("einspringen.html", m=m, kollege=kollege, zeilen=zeilen)
+    return redirect(url_for("meine_noten") + f"#mappe-{mid}/fuer-{uid}")   # Vertretung in der Mappen-Ansicht
 
 
 # --------------------------------------------------------------------------- Offline (Web-App)
 
+def notizen_laden(uid, stimme_ids=None):
+    """{stimme_id: {seite: {"striche": [...], "zeit": ...}}} – handschriftliche Notizen eines Musikanten."""
+    erg = {}
+    for r in alle("SELECT * FROM notizen WHERE benutzer_id=?", uid):
+        if stimme_ids is None or r["stimme_id"] in stimme_ids:
+            try:
+                striche = json.loads(r["striche"])
+            except ValueError:
+                continue
+            erg.setdefault(str(r["stimme_id"]), {})[str(r["seite"])] = {"striche": striche, "zeit": r["zeit"]}
+    return erg
+
+
+def pdf_url(stimme):
+    # ?v=… ändert sich mit der Datei: so weiß das Gerät, ob seine gespeicherte Fassung noch stimmt
+    return url_for("stimme_pdf", sid=stimme["id"], v=stimme["datei"][:12])
+
+
 @app.route("/offline/daten.json")
 @login_required
 def offline_daten():
-    """Die Noten, die ein Musikant auf seinem Gerät offline vorhält: in jeder freigegebenen Mappe
-    genau seine Stimme je Stück. Die App vergleicht das bei jeder Verbindung mit ihrem Speicher."""
-    mappen = []
+    """Alles, was die Mappen-Ansicht eines Musikanten braucht – online wie offline dieselbe Grundlage.
+    Offline gespeichert werden davon die PDFs seiner Stimme je Stück; die anderen Stimmen gibt es online."""
+    mappen, fremde = [], {}
     if current_user.rolle == "musikant":
-        for m in alle("""SELECT m.* FROM mappen m JOIN mappe_freigaben f ON f.mappe_id=m.id
+        tags = current_user.instrumente()
+        eigene_tags = set(tags)
+        for m in alle("""SELECT m.*, f.stimme AS zugewiesen, f.eigene_stimme AS eigene FROM mappen m
+                         JOIN mappe_freigaben f ON f.mappe_id=m.id
                          WHERE f.benutzer_id=? ORDER BY m.name COLLATE NOCASE""", current_user.id):
+            kollegen = register_kollegen(current_user.id, m["id"])
+            wer = wer_spielt(kollegen, m["id"])
+            vertretung = {}                       # {kollege: {stueck: stimme}} – seine Stimmen zum Einspringen
+            for k in kollegen:
+                ktags = benutzer_instrumente(k["id"])
+                for st in mappe_stuecke(m["id"]):
+                    _, gew = musikant_auswahl(k["id"], st["id"], ktags, m["id"])
+                    if gew and familie(gew["stimme"]) in eigene_tags:
+                        vertretung.setdefault(k["id"], {})[st["id"]] = gew["id"]
             stuecke = []
-            for st, _k, gew in musikant_stimmen_in_mappe(current_user, m["id"]):
-                stuecke.append({"id": st["id"], "titel": st["titel"], "komponist": st["komponist"] or "",
-                                "arrangeur": st["arrangeur"] or "",
-                                "stimme": gew["stimme"] if gew else None,
-                                "pdf": url_for("stimme_pdf", sid=gew["id"], v=gew["datei"][:12]) if gew else None})
+            for st, kandidaten, gew in musikant_stimmen_in_mappe(current_user, m["id"]):
+                wahl = eins("SELECT 1 FROM stimmen_wahl WHERE benutzer_id=? AND stueck_id=?", current_user.id, st["id"])
+                stuecke.append({
+                    "id": st["id"], "titel": st["titel"], "komponist": st["komponist"] or "",
+                    "arrangeur": st["arrangeur"] or "",
+                    "stimme": gew["stimme"] if gew else None, "stimme_id": gew["id"] if gew else None,
+                    "pdf": pdf_url(gew) if gew else None, "selbst_gewaehlt": bool(wahl),
+                    "kandidaten": [{"id": k["id"], "stimme": k["stimme"] or "?", "pdf": pdf_url(k),
+                                    "musicxml": url_for("stimme_musicxml", sid=k["id"]) if k["musicxml"] else None,
+                                    "wer": wer.get((st["id"], k["id"]), [])} for k in kandidaten],
+                    "vertretung": {str(uid): v[st["id"]] for uid, v in vertretung.items() if st["id"] in v}})
             mappen.append({"id": m["id"], "name": m["name"], "beschreibung": m["beschreibung"] or "",
+                           "zugewiesen": m["zugewiesen"] or "", "eigene": m["eigene"] or "",
+                           "optionen": vorgabe_optionen(tags, m["id"]),
+                           "kollegen": [{"id": k["id"], "name": k["name"], "stimme": k["stimme"]}
+                                        for k in kollegen if k["id"] in vertretung],
                            "stuecke": stuecke})
+            # Notizen der Kollegen – nur auf den Stimmen, die man für sie spielen würde, und nur zum Ansehen
+            for uid, v in vertretung.items():
+                n = notizen_laden(uid, set(v.values()))
+                if n:
+                    fremde.setdefault(str(uid), {}).update(n)
     antwort = jsonify({"benutzer": current_user.id, "name": current_user.name,
-                       "stand": datetime.now().isoformat(timespec="seconds"), "mappen": mappen})
+                       "instrumente": current_user.instrumente() if current_user.rolle == "musikant" else [],
+                       "stand": datetime.now().isoformat(timespec="seconds"), "mappen": mappen,
+                       "notizen": notizen_laden(current_user.id) if current_user.rolle == "musikant" else {},
+                       "fremde_notizen": fremde})
     antwort.headers["Cache-Control"] = "no-store"
     return antwort
+
+
+@app.route("/notizen", methods=["POST"])
+@login_required
+def notiz_speichern():
+    """Handschriftliche Notizen einer Seite speichern (nur für den Musikanten selbst, nicht im Archiv).
+    Wer offline geschrieben hat, schickt sie später – gewinnt der jüngere Stand."""
+    d = request.get_json(silent=True) or {}
+    try:
+        sid, seite, zeit = int(d.get("stimme_id")), int(d.get("seite")), float(d.get("zeit") or time.time())
+    except (TypeError, ValueError):
+        abort(400)
+    striche = d.get("striche")
+    if not isinstance(striche, list) or not 1 <= seite <= 999:
+        abort(400)
+    stimme_mit_zugriff(sid)
+    text = json.dumps(striche, separators=(",", ":"))
+    if len(text) > 2_000_000:
+        abort(413)
+    alt = eins("SELECT zeit FROM notizen WHERE benutzer_id=? AND stimme_id=? AND seite=?", current_user.id, sid, seite)
+    if alt and alt["zeit"] > zeit:
+        return jsonify({"ok": True, "veraltet": True})
+    if striche:
+        db().execute("INSERT OR REPLACE INTO notizen(benutzer_id, stimme_id, seite, striche, zeit) VALUES(?,?,?,?,?)",
+                     (current_user.id, sid, seite, text, zeit))
+    else:
+        db().execute("DELETE FROM notizen WHERE benutzer_id=? AND stimme_id=? AND seite=?", (current_user.id, sid, seite))
+    db().commit()
+    return jsonify({"ok": True})
 
 
 @app.route("/offline")
 @login_required
 def offline():
-    return render_template("offline.html")
+    return redirect(url_for("meine_noten"))     # früher eigene Offline-Seite; jetzt eine Ansicht für beides
 
 
 @app.route("/sw.js")
@@ -2028,6 +2099,8 @@ def stimme_waehlen():
     db().commit()
     if request.form.get("zurueck") == "auftritt":
         return redirect(url_for("auftritt"))
+    if request.form.get("zurueck") == "json":
+        return jsonify({"ok": True})
     return redirect(url_for("meine_noten") + f"#st{stid}")
 
 

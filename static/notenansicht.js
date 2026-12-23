@@ -17,8 +17,11 @@ async function ladePdfjs() {
 }
 
 export class Notenansicht {
-  constructor(el) {
+  // optionen.amRand(richtung): weiterblättern über die erste/letzte Seite hinaus (Mappe: nächstes Stück)
+  // optionen.seiteFertig(blatt, canvas, nr, anzahl): nach dem Zeichnen jeder Seite (z.B. für Notizen)
+  constructor(el, optionen = {}) {
     this.el = el;
+    this.optionen = optionen;
     this.seiten = el.querySelector(".noten-seiten");
     this.url = null;
     this.lauf = 0;
@@ -34,6 +37,24 @@ export class Notenansicht {
     this.anzeige.setAttribute("aria-live", "polite");
     el.append(this.anzeige);
     this.seiten.addEventListener("scroll", () => this.anzeigeAktualisieren(), { passive: true });
+    if (optionen.amRand) {
+      // Über die letzte Seite hinaus wischen = nächstes Stück (wie Umblättern in einer Mappe)
+      let start = null;
+      this.seiten.addEventListener("touchstart", e => {
+        if (e.touches.length !== 1 || el.classList.contains("zeichnen")) { start = null; return; }
+        start = { x: e.touches[0].clientX, y: e.touches[0].clientY, nr: this.blattNr };
+      }, { passive: true });
+      this.seiten.addEventListener("touchend", e => {
+        if (!start) return;
+        const t = e.changedTouches[0], dx = t.clientX - start.x, dy = t.clientY - start.y;
+        const n = this.seiten.querySelectorAll(".noten-blatt").length;
+        if (Math.abs(dx) > 70 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+          if (dx < 0 && start.nr >= n - 1) optionen.amRand(1);
+          else if (dx > 0 && start.nr <= 0) optionen.amRand(-1);
+        }
+        start = null;
+      }, { passive: true });
+    }
     document.addEventListener("keydown", e => this.taste(e));
     const geaendert = () => {
       const an = document.fullscreenElement || document.webkitFullscreenElement;
@@ -45,7 +66,8 @@ export class Notenansicht {
 
   get istVollbild() { return this.el.classList.contains("vollbild"); }
 
-  async zeige(url, erzwingen = false) {
+  // start: "ende" = mit der letzten Seite beginnen (zurückblättern aus dem nächsten Stück)
+  async zeige(url, erzwingen = false, start = "anfang") {
     if (url === this.url && !erzwingen) return;
     this.url = url;
     const lauf = ++this.lauf;
@@ -79,14 +101,30 @@ export class Notenansicht {
         if (i === 1) this.seiten.replaceChildren();
         const blatt = document.createElement("div");      // eine Seite = ein "Blatt" zum Wischen
         blatt.className = "noten-blatt";
-        blatt.append(c);
+        const rahmen = document.createElement("div");
+        rahmen.className = "seiten-rahmen";
+        rahmen.append(c);
+        blatt.append(rahmen);
         this.seiten.append(blatt);
+        if (this.optionen.seiteFertig) this.optionen.seiteFertig(rahmen, c, i, doc.numPages);
+        if (i === 1) this.seiten.scrollTo(0, 0);
       }
       this.el.classList.toggle("mehrseitig", doc.numPages > 1);
-      this.seiten.scrollTo(0, 0);
+      if (start === "ende" && doc.numPages > 1) {
+        this.seiten.scrollTo({ left: (doc.numPages - 1) * this.seiten.clientWidth });
+      }
       this.anzeigeAktualisieren();
     } catch (e) {
       if (lauf !== this.lauf) return;
+      if (this.optionen.amRand) {                 // Mappe: verständliche Meldung statt leerer Fläche
+        const p = document.createElement("p");
+        p.className = "noten-laden";
+        p.textContent = navigator.onLine
+          ? "Die Noten konnten nicht geladen werden. Bitte später noch einmal versuchen."
+          : "Diese Stimme ist ohne Internet nicht verfügbar – auf dem Gerät gespeichert sind nur deine eigenen Stimmen.";
+        this.seiten.replaceChildren(p);
+        return;
+      }
       // Ohne PDF.js (z.B. offline): eingebettete PDF und Link als Ersatz
       const rahmen = document.createElement("iframe");
       rahmen.className = "vorschau gross";
@@ -151,7 +189,7 @@ export class Notenansicht {
 
   blaettern(richtung) {
     const blaetter = [...this.seiten.querySelectorAll(".noten-blatt")];
-    if (!blaetter.length) return;
+    if (!blaetter.length) { if (this.optionen.amRand) this.optionen.amRand(richtung); return; }
     if (!this.istVollbild) {
       window.scrollBy({ top: richtung * window.innerHeight * 0.85, behavior: "smooth" });
       return;
@@ -162,13 +200,15 @@ export class Notenansicht {
       b.scrollBy({ top: b.clientHeight * 0.85, behavior: "smooth" });
     } else if (richtung < 0 && b.scrollTop > 5) {
       b.scrollBy({ top: -b.clientHeight * 0.85, behavior: "smooth" });
+    } else if (this.optionen.amRand && (nr + richtung < 0 || nr + richtung >= blaetter.length)) {
+      this.optionen.amRand(richtung);
     } else {
       this.zuBlatt(nr + richtung, richtung > 0);
     }
   }
 
   tippen(e) {
-    if (!this.istVollbild) return;
+    if (!this.istVollbild || this.el.classList.contains("zeichnen")) return;
     const r = this.seiten.getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width;
     if (x < 1 / 3) this.blaettern(-1);
@@ -180,7 +220,7 @@ export class Notenansicht {
   }
 
   taste(e) {
-    if (!this.istVollbild || e.target.closest("select, input, textarea")) return;
+    if (!this.istVollbild || e.target.closest("select, input, textarea") || this.el.hidden) return;
     if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); this.blaettern(1); }
     else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); this.blaettern(-1); }
     else if (e.key === "Escape") this.vollbild(false);

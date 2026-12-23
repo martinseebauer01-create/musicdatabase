@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="manifest" href="{{ url_for('manifest') }}">
   <meta name="theme-color" content="#68a94a">
+  {% if current_user.is_authenticated %}<meta name="csrf" content="{{ csrf_token() }}">{% endif %}
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
 </head>
 <body>
@@ -45,12 +46,13 @@
   {% if server == 'rot' %}
     <div class="meldung fehler">⚠ <b>Server:</b> Ein Punkt braucht sofort Aufmerksamkeit. <a href="{{ url_for('server_zustand') }}">Details ansehen</a></div>
   {% endif %}
-  {% for kat, text in get_flashed_messages(with_categories=true) %}
+  {# Die Kopie für den Offline-Speicher soll keine Meldungen „verbrauchen“ #}
+  {% for kat, text in (get_flashed_messages(with_categories=true) if request.headers.get('X-Offline-Kopie') != '1' else []) %}
     <div class="meldung {{ kat }}">{{ text }}</div>
   {% endfor %}
   {% block inhalt %}{% endblock %}
 </main>
-{% if current_user.is_authenticated and current_user.rolle == 'musikant' and not current_user.passwort_aendern %}
+{% if current_user.is_authenticated and current_user.rolle == 'musikant' and not current_user.passwort_aendern and request.endpoint != 'meine_noten' %}
 <script type="module">
   // Eigene Stimmen offline auf dem Gerät halten und bei jeder Verbindung abgleichen
   import { einrichten } from "{{ url_for('static', filename='offline.js') }}";
