@@ -46,9 +46,9 @@
   {% if stimmen %}<div class="knoepfe">
     <a class="knopf" href="{{ url_for('stueck_gesamt_pdf', stid=st.id) }}" target="_blank">Alle Stimmen als eine PDF</a>
     <a class="knopf" href="{{ url_for('stueck_gesamt_pdf', stid=st.id, download=1) }}">herunterladen</a>
-    <form method="post" action="{{ url_for('stueck_nachbessern_route', stid=st.id) }}" class="inline">
+    <form method="post" action="{{ url_for('stueck_auftrennen_route', stid=st.id) }}" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <button title="Stimmennamen vereinheitlichen und Sammel-PDFs mit der aktuellen Erkennung neu auftrennen. Von Hand Korrigiertes bleibt.">Neu erkennen</button>
+      <button title="Stimmen aus Sammel-PDFs, in denen noch mehrere Stimmen stecken, auftrennen und alle Stimmen sortiert als eine PDF speichern. Namen und Handarbeit bleiben.">Auftrennen &amp; sortiert speichern</button>
     </form>
   </div>{% endif %}
 </div>

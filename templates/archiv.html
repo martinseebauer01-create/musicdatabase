@@ -7,13 +7,6 @@
     <a class="knopf primaer" href="{{ url_for('einlesen') }}">+ Noten einlesen</a>
     <a class="knopf" href="{{ url_for('export_csv') }}">Export (CSV)</a>
     <a class="knopf" href="{{ url_for('papierkorb') }}">🗑 Papierkorb{% if papierkorb %} ({{ papierkorb }}){% endif %}</a>
-    {% if current_user.ist_archivar %}
-    <form method="post" action="{{ url_for('archiv_nachbessern') }}" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <button title="Alle Stücke mit der aktuellen Erkennung durchgehen: Stimmennamen vereinheitlichen, Sammel-PDFs neu auftrennen. Von Hand Korrigiertes bleibt."
-        {% if nachbessern.laeuft %}disabled{% endif %}>{% if nachbessern.laeuft %}Wird neu erkannt … {{ nachbessern.fertig }}/{{ nachbessern.gesamt }}{% else %}Alle neu erkennen{% endif %}</button>
-    </form>
-    {% endif %}
   </div>
 </div>
 <form class="suche">
@@ -23,12 +16,25 @@
 {% if not stuecke %}
   <div class="karte leer">{% if q %}Nichts gefunden.{% else %}Noch keine Noten im Archiv. <a href="{{ url_for('einlesen') }}">Jetzt einlesen</a>{% endif %}</div>
 {% else %}
+{% set wahl = current_user.ist_archivar %}
+{% if wahl %}
+<form method="post" action="{{ url_for('archiv_auftrennen') }}" id="auftrennen-form">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div class="knoepfe auswahl-leiste">
+    <button data-auftrennen {% if auftrennen.laeuft %}disabled{% endif %}
+      title="Stimmen aus Sammel-PDFs, in denen noch mehrere Stimmen stecken, auftrennen und je Stück alle Stimmen sortiert als eine PDF speichern. Namen und Handarbeit bleiben.">
+      {% if auftrennen.laeuft %}Wird aufgetrennt … {{ auftrennen.fertig }}/{{ auftrennen.gesamt }}{% else %}Markierte auftrennen &amp; sortiert speichern{% endif %}</button>
+    <span class="hinweis">Stücke links anhaken.</span>
+  </div>
+</form>
+{% endif %}
 <div class="tabelle-rahmen">
 <table>
-  <thead><tr><th>Titel</th><th>Komponist</th><th>Arrangeur</th><th>Stimmen</th></tr></thead>
+  <thead><tr>{% if wahl %}<th><input type="checkbox" form="auftrennen-form" title="Alle" onclick="document.querySelectorAll('.stueck-wahl').forEach(c => c.checked = this.checked)"></th>{% endif %}<th>Titel</th><th>Komponist</th><th>Arrangeur</th><th>Stimmen</th></tr></thead>
   <tbody>
   {% for st in stuecke %}
     <tr>
+      {% if wahl %}<td><input type="checkbox" class="stueck-wahl" name="stueck_ids" value="{{ st.id }}" form="auftrennen-form" aria-label="{{ st.titel }} auswählen"></td>{% endif %}
       <td><a href="{{ url_for('stueck', stid=st.id) }}"><b>{{ st.titel }}</b></a></td>
       <td>{{ st.komponist or '–' }}</td>
       <td>{{ st.arrangeur or '–' }}</td>
@@ -42,5 +48,10 @@
   </tbody>
 </table>
 </div>
+{% if wahl %}<script>
+  document.querySelector('[data-auftrennen]')?.addEventListener('click', e => {
+    if (!document.querySelectorAll('.stueck-wahl:checked').length) { e.preventDefault(); alert('Bitte zuerst Stücke anhaken.'); }
+  });
+</script>{% endif %}
 {% endif %}
 {% endblock %}

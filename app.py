@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import sqlite3
+import hashlib
 import uuid
 import threading
 import time
@@ -34,7 +35,7 @@ import omr_noten
 import zeilen_abgleich
 import ausrichten
 import zustand
-from pdf_header import (FAMILIEN_NAMEN, analysiere_sammel_pdf, finde_stimme, gleiche_stimme,
+from pdf_header import (FAMILIEN_NAMEN, analysiere_sammel_pdf, gleiche_stimme,
                         instrument_familie, normalisiere_stimme, stimme_schluessel,
                         titel_schluessel)
 
@@ -246,6 +247,9 @@ def db_init():
         con.execute("ALTER TABLE mappe_freigaben ADD COLUMN eigene_stimme TEXT")
     # Papierkorb: gelöschte Stücke bleiben erhalten, bis der Admin sie endgültig löscht
     stueck_spalten = {r[1] for r in con.execute("PRAGMA table_info(stuecke)")}
+    for spalte in ("gesamt_datei", "gesamt_schluessel"):        # gespeicherte sortierte PDF aller Stimmen
+        if spalte not in stueck_spalten:
+            con.execute(f"ALTER TABLE stuecke ADD COLUMN {spalte} TEXT")
     for spalte in ("geloescht", "geloescht_von", "geloescht_mappen"):
         if spalte not in stueck_spalten:
             con.execute(f"ALTER TABLE stuecke ADD COLUMN {spalte} TEXT")
@@ -809,7 +813,7 @@ def archiv():
         args = [like] * 4
     stuecke = alle(sql + " ORDER BY st.titel COLLATE NOCASE", *args)
     stimmen = stimmen_je_stueck("SELECT * FROM stimmen")
-    return render_template("archiv.html", nachbessern=NACHBESSERN, stuecke=stuecke, stimmen=stimmen, q=q,
+    return render_template("archiv.html", auftrennen=AUFTRENNEN, stuecke=stuecke, stimmen=stimmen, q=q,
                            gesamt=eins("""SELECT COUNT(*) n FROM stimmen s JOIN stuecke st ON st.id=s.stueck_id
                                           WHERE st.geloescht IS NULL""")["n"],
                            papierkorb=eins("SELECT COUNT(*) n FROM stuecke WHERE geloescht IS NOT NULL")["n"])
@@ -1752,90 +1756,51 @@ def stueck_gesamt_pdf(stid):
         abort(404)
     if current_user.ist_kapellmeister and not eins("SELECT 1 FROM mappe_stuecke WHERE stueck_id=?", stid):
         abort(403)
-    writer = PdfWriter()
-    for s in sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", stid)):
-        writer.append(os.path.join(PDF_ORDNER, s["datei"]), outline_item=s["stimme"] or "Stimme")
-    puffer = io.BytesIO()
-    writer.write(puffer)
-    puffer.seek(0)
-    return send_file(puffer, mimetype="application/pdf", as_attachment=bool(request.args.get("download")),
+    name = gesamt_pdf_speichern(stid) or abort(404)
+    return send_file(os.path.join(PDF_ORDNER, name), mimetype="application/pdf", as_attachment=bool(request.args.get("download")),
                      download_name=dateiname_sicher(st["titel"]) + " - alle Stimmen.pdf")
 
 
-# ---- Schon gespeicherte Stücke mit der aktuellen Erkennung nachbessern ----------------------------
-# Erhöhen, wenn die Stimmenerkennung besser wird: der Server bessert dann einmal alle Stücke nach.
-ERKENNUNG_VERSION = "2"
-NACHBESSERN = {"laeuft": False, "fertig": 0, "gesamt": 0, "umbenannt": 0, "neu": 0}
-NACHBESSERN_SPERRE = threading.Lock()
+# ---- Ausgewählte Stücke auftrennen und als eine sortierte PDF speichern -------------------------------
+# Namen werden dabei nicht neu erkannt: nur Stimmen, in denen mehrere Stimmen einer Sammel-PDF stecken,
+# werden aufgeteilt; die neuen Stimmen kommen zum Prüfen.
+AUFTRENNEN = {"laeuft": False, "fertig": 0, "gesamt": 0, "neu": 0}
+AUFTRENNEN_SPERRE = threading.Lock()
 
 
 def _ohne_junior(name):
     return re.sub(r"(?i)junior[- ]?\s*", "", name or "").strip()
 
 
-def _name_nachbessern(alt, erkannt):
-    """Gespeicherten Stimmennamen verbessern, ohne eine Korrektur von Hand zu überschreiben:
-    Schreibweise vereinheitlichen; ein verlorenes "Junior" nur ergänzen, wenn sonst alles passt."""
-    neu = normalisiere_stimme(alt) if alt else ""
-    if not erkannt:
-        return neu or alt
-    e = normalisiere_stimme(erkannt)
-    if not neu:
-        return e
-    if ("junior" in e.casefold() and "junior" not in neu.casefold() and familie(e)
-            and familie(e) == familie(neu) and gleiche_stimme(_ohne_junior(e), neu)):
-        return e
-    return neu
-
-
-def _junior_aus_kopf(rohtext):
-    """Junior-Stimme aus dem gelesenen Notenkopf (nur bei Einzel-PDFs eindeutig)."""
-    for zeile in (rohtext or "").splitlines():
-        if "junior" in zeile.casefold():
-            t = finde_stimme(zeile)
-            if t and t[1] > 0.6 and "junior" in t[0].casefold():
-                return t[0]
-    return None
-
-
-def _sammel_nachbessern(quelle, zeilen, stueck_id, alte_dateien):
-    """Sammel-PDF neu erkennen. Steckt in einer gespeicherten Stimme mehr als eine Stimme, wird sie aufgeteilt –
-    aber nur, wenn die neue Erkennung genau in die bisherige Aufteilung passt (sonst war es Handarbeit)."""
+def _sammel_auftrennen(quelle, zeilen, stueck_id, alte_dateien):
+    """Stimmen einer Sammel-PDF auftrennen, in denen mehrere Stimmen stecken – nur wenn die Erkennung genau in die
+    bisherige Aufteilung passt und der Name zur ersten Seite gehört (sonst war es Handarbeit, z.B. "Trompeten 1+2")."""
     pfad = os.path.join(PDF_ORDNER, quelle)
     if not os.path.exists(pfad):
-        return 0, 0
+        return 0
     basis = (zeilen[0]["originalname"] or "").split(" (S. ")[0]
     try:
         _, teile = analysiere_sammel_pdf(pfad, basis)
     except Exception:
-        return 0, 0
-    if len(teile) <= 1:
-        return 0, 0
-    umbenannt = neu = 0
+        return 0
+    neu = 0
     for z in zeilen:
         try:
             von, bis = (int(x) for x in (z["seiten"] or "").split("-"))
         except ValueError:
             continue
         innen = [t for t in teile if t["von"] >= von and t["bis"] <= bis]
-        if (not innen or innen[0]["von"] != von or innen[-1]["bis"] != bis
+        if (len(innen) < 2 or innen[0]["von"] != von or innen[-1]["bis"] != bis
                 or any(a["bis"] + 1 != b["von"] for a, b in zip(innen, innen[1:]))):
             continue
         erster = innen[0]
-        name = _name_nachbessern(z["stimme"], erster["stimme"])
-        if len(innen) > 1 and not (z["stimme"] and gleiche_stimme(_ohne_junior(z["stimme"]), _ohne_junior(erster["stimme"]))):
-            continue        # Name passt nicht zur ersten Seite: von Hand zusammengelegt ("Trompeten 1+2") – so lassen
-        if len(innen) == 1:
-            if name != z["stimme"]:
-                db().execute("UPDATE stimmen SET stimme=? WHERE id=?", (name, z["id"]))
-                umbenannt += 1
+        if not (z["stimme"] and gleiche_stimme(_ohne_junior(z["stimme"]), _ohne_junior(erster["stimme"]))):
             continue
-        # Die erste Stimme bleibt die bisherige (Notizen, Auswahl der Musikanten), nur mit weniger Seiten.
+        # Die erste Stimme bleibt die bisherige (Name, Notizen, Auswahl der Musikanten), nur mit weniger Seiten.
         alte_dateien.append(z["datei"])
-        db().execute("""UPDATE stimmen SET stimme=?, datei=?, seiten=?, originalname=?, musicxml=NULL,
-                        musicxml_original=NULL, musicxml_zeilen=NULL, musicxml_pruefung='', omr_status='wartet',
-                        omr_meldung='' WHERE id=?""",
-                     (name, pdf_teil_speichern(quelle, erster["von"], erster["bis"]), f"{erster['von']}-{erster['bis']}",
+        db().execute("""UPDATE stimmen SET datei=?, seiten=?, originalname=?, musicxml=NULL, musicxml_original=NULL,
+                        musicxml_zeilen=NULL, musicxml_pruefung='', omr_status='wartet', omr_meldung='' WHERE id=?""",
+                     (pdf_teil_speichern(quelle, erster["von"], erster["bis"]), f"{erster['von']}-{erster['bis']}",
                       f"{basis} (S. {erster['von']}–{erster['bis']})", z["id"]))
         db().execute("DELETE FROM notizen WHERE stimme_id=? AND seite>?", (z["id"], erster["bis"] - erster["von"] + 1))
         for t in innen[1:]:
@@ -1845,86 +1810,92 @@ def _sammel_nachbessern(quelle, zeilen, stueck_id, alte_dateien):
                           f"{basis} (S. {t['von']}–{t['bis']})", z["rohtext"], z["quelle"], quelle,
                           f"{t['von']}-{t['bis']}"))
             neu += 1
-    return umbenannt, neu
+    return neu
 
 
-def stueck_nachbessern(stid):
-    """(umbenannt, neu aufgetrennt) für ein Stück – Namen vereinheitlichen, Sammel-PDFs neu auftrennen."""
-    umbenannt = neu = 0
-    alte_dateien = []
-    zeilen = alle("SELECT * FROM stimmen WHERE stueck_id=? ORDER BY id", stid)
-    gruppen = {}
-    for z in zeilen:
+def gesamt_pdf_speichern(stid):
+    """Alle Stimmen des Stücks in Partiturordnung als eine gespeicherte PDF; neu gebaut, sobald sich eine
+    Stimme ändert (Name, Datei, hinzugekommen, gelöscht). Gibt den Dateinamen zurück."""
+    st = eins("SELECT * FROM stuecke WHERE id=?", stid)
+    stimmen = sortiert(alle("SELECT * FROM stimmen WHERE stueck_id=?", stid))
+    if not st or not stimmen:
+        return None
+    schluessel = hashlib.sha1("|".join(f"{s['id']}:{s['datei']}:{s['stimme']}" for s in stimmen).encode()).hexdigest()
+    if (st["gesamt_schluessel"] == schluessel and st["gesamt_datei"]
+            and os.path.exists(os.path.join(PDF_ORDNER, st["gesamt_datei"]))):
+        return st["gesamt_datei"]
+    writer = PdfWriter()
+    for s in stimmen:
+        writer.append(os.path.join(PDF_ORDNER, s["datei"]), outline_item=s["stimme"] or "Stimme")
+    name = uuid.uuid4().hex + ".pdf"
+    with open(os.path.join(PDF_ORDNER, name), "wb") as f:
+        writer.write(f)
+    db().execute("UPDATE stuecke SET gesamt_datei=?, gesamt_schluessel=? WHERE id=?", (name, schluessel, stid))
+    db().commit()
+    if st["gesamt_datei"] and st["gesamt_datei"] != name:
+        try:
+            os.remove(os.path.join(PDF_ORDNER, st["gesamt_datei"]))
+        except OSError:
+            pass
+    return name
+
+
+def stueck_auftrennen(stid):
+    """Sammel-PDFs des Stücks auftrennen und die sortierte Gesamt-PDF speichern; gibt die Zahl neuer Stimmen zurück."""
+    neu, alte_dateien, gruppen = 0, [], {}
+    for z in alle("SELECT * FROM stimmen WHERE stueck_id=? ORDER BY id", stid):
         if z["quelldatei"]:
             gruppen.setdefault(z["quelldatei"], []).append(z)
-            continue
-        name = _name_nachbessern(z["stimme"], _junior_aus_kopf(z["rohtext"]))
-        if name != z["stimme"]:
-            db().execute("UPDATE stimmen SET stimme=? WHERE id=?", (name, z["id"]))
-            umbenannt += 1
     for quelle, gruppe in gruppen.items():
-        if eins("SELECT 1 FROM stimmen WHERE quelldatei=? AND stueck_id<>?", quelle, stid):
-            for z in gruppe:          # auf mehrere Stücke verteilt: nur die Schreibweise angleichen
-                name = _name_nachbessern(z["stimme"], None)
-                if name != z["stimme"]:
-                    db().execute("UPDATE stimmen SET stimme=? WHERE id=?", (name, z["id"]))
-                    umbenannt += 1
-            continue
-        u, n = _sammel_nachbessern(quelle, gruppe, stid, alte_dateien)
-        umbenannt, neu = umbenannt + u, neu + n
+        if not eins("SELECT 1 FROM stimmen WHERE quelldatei=? AND stueck_id<>?", quelle, stid):
+            neu += _sammel_auftrennen(quelle, gruppe, stid, alte_dateien)
     db().commit()
     dateien_loeschen_falls_unbenutzt(alte_dateien)
-    return umbenannt, neu
+    gesamt_pdf_speichern(stid)
+    return neu
 
 
-def alle_stuecke_nachbessern(nur_wenn_noetig=False):
-    """Ganzes Archiv nachbessern (im Hintergrund). Mit nur_wenn_noetig einmal nach einem Update."""
-    with NACHBESSERN_SPERRE:
-        if NACHBESSERN["laeuft"]:
+def stuecke_auftrennen(ids):
+    """Mehrere Stücke nacheinander (im Hintergrund)."""
+    with AUFTRENNEN_SPERRE:
+        if AUFTRENNEN["laeuft"]:
             return False
-        NACHBESSERN.update(laeuft=True, fertig=0, gesamt=0, umbenannt=0, neu=0)
+        AUFTRENNEN.update(laeuft=True, fertig=0, gesamt=len(ids), neu=0)
     try:
         with app.app_context():
-            stand = eins("SELECT wert FROM einstellungen WHERE schluessel='erkennung_version'")
-            if nur_wenn_noetig and stand and stand["wert"] == ERKENNUNG_VERSION:
-                return False
-            ids = [r["id"] for r in alle("SELECT id FROM stuecke WHERE geloescht IS NULL ORDER BY id")]
-            NACHBESSERN["gesamt"] = len(ids)
             for stid in ids:
-                u, n = stueck_nachbessern(stid)
-                NACHBESSERN["umbenannt"] += u
-                NACHBESSERN["neu"] += n
-                NACHBESSERN["fertig"] += 1
-            einstellung_setzen(erkennung_version=ERKENNUNG_VERSION)
-            db().commit()
-            if NACHBESSERN["neu"] and funktion("omr") and omr_noten.audiveris_finden():
+                if eins("SELECT 1 FROM stuecke WHERE id=? AND geloescht IS NULL", stid):
+                    AUFTRENNEN["neu"] += stueck_auftrennen(stid)
+                AUFTRENNEN["fertig"] += 1
+            if AUFTRENNEN["neu"] and funktion("omr") and omr_noten.audiveris_finden():
                 omr_im_hintergrund()
         return True
     finally:
-        NACHBESSERN["laeuft"] = False
+        AUFTRENNEN["laeuft"] = False
 
 
-@app.route("/stueck/<int:stid>/nachbessern", methods=["POST"])
+@app.route("/stueck/<int:stid>/auftrennen", methods=["POST"])
 @archivar_noetig
-def stueck_nachbessern_route(stid):
+def stueck_auftrennen_route(stid):
     eins("SELECT 1 FROM stuecke WHERE id=?", stid) or abort(404)
-    u, n = stueck_nachbessern(stid)
-    if not (u or n):
-        flash("Neu erkannt: alles war schon richtig.", "ok")
-    else:
-        teile = ([f"{u} Stimme(n) umbenannt"] if u else []) + ([f"{n} Stimme(n) zusätzlich aufgetrennt – bitte prüfen"] if n else [])
-        flash("Neu erkannt: " + " und ".join(teile) + ".", "ok")
+    n = stueck_auftrennen(stid)
+    flash(f"{n} Stimme(n) zusätzlich aufgetrennt – bitte unter Prüfen kontrollieren. Sortierte PDF gespeichert." if n
+          else "Nichts weiter aufzutrennen. Sortierte PDF mit allen Stimmen gespeichert.", "ok")
     return redirect(url_for("stueck", stid=stid))
 
 
-@app.route("/archiv/nachbessern", methods=["POST"])
+@app.route("/archiv/auftrennen", methods=["POST"])
 @archivar_noetig
-def archiv_nachbessern():
-    if NACHBESSERN["laeuft"]:
-        flash("Das Archiv wird bereits neu erkannt.", "ok")
+def archiv_auftrennen():
+    ids = request.form.getlist("stueck_ids", type=int)
+    if not ids:
+        flash("Bitte zuerst Stücke anhaken.", "fehler")
+    elif AUFTRENNEN["laeuft"]:
+        flash("Es werden gerade schon Stücke aufgetrennt.", "ok")
     else:
-        threading.Thread(target=alle_stuecke_nachbessern, daemon=True, name="nachbessern").start()
-        flash("Alle Stücke werden im Hintergrund neu erkannt. Neu aufgetrennte Stimmen erscheinen unter Prüfen.", "ok")
+        threading.Thread(target=stuecke_auftrennen, args=(ids,), daemon=True, name="auftrennen").start()
+        flash(f"{len(ids)} Stück(e) werden im Hintergrund aufgetrennt und sortiert gespeichert. "
+              "Neu aufgetrennte Stimmen erscheinen unter Prüfen.", "ok")
     return redirect(url_for("archiv"))
 
 
@@ -2000,9 +1971,10 @@ def wiederherstellen(stid):
 
 def endgueltig_loeschen(stid):
     rows = alle("SELECT datei, quelldatei FROM stimmen WHERE stueck_id=?", stid)
+    gesamt = eins("SELECT gesamt_datei FROM stuecke WHERE id=?", stid)
     db().execute("DELETE FROM stimmen WHERE stueck_id=?", (stid,))
     db().execute("DELETE FROM stuecke WHERE id=? AND geloescht IS NOT NULL", (stid,))
-    return [r["datei"] for r in rows] + [r["quelldatei"] for r in rows]
+    return [r["datei"] for r in rows] + [r["quelldatei"] for r in rows] + [gesamt and gesamt["gesamt_datei"]]
 
 
 @app.route("/papierkorb", methods=["GET", "POST"])

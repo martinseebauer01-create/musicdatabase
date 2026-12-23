@@ -92,9 +92,6 @@ def main():
     stopp = threading.Event()
     threading.Thread(target=mail_schleife, args=(stopp,), daemon=True, name="mail-import").start()
     threading.Thread(target=omr_schleife, args=(stopp,), daemon=True, name="omr").start()
-    # nach einem Update mit besserer Stimmenerkennung: gespeicherte Stücke einmal nachbessern
-    threading.Thread(target=notenarchiv.alle_stuecke_nachbessern, kwargs={"nur_wenn_noetig": True},
-                     daemon=True, name="nachbessern").start()
     log.info("Notenarchiv läuft – auf diesem PC: http://localhost:%s", PORT)
     if HOST == "0.0.0.0":
         for a in adressen():
